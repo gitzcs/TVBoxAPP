@@ -379,10 +379,16 @@ public class HomeActivity extends BaseActivity {
 
     private boolean dataInitOk = false;
     private boolean jarInitOk = false;
+    private boolean emptyConfigHome = false;
     private boolean searchSpiderWarmStarted = false;
     private TipDialog mConfigErrorDialog;
 
     private void initData() {
+        if (!ConfigManager.hasAvailableConfig()) {
+            showNoConfigHome();
+            return;
+        }
+        emptyConfigHome = false;
         if (dataInitOk && jarInitOk) {
             maybeRandomizeHomeSourceOnce();
             loadHomeSort(false);
@@ -537,6 +543,16 @@ public class HomeActivity extends BaseActivity {
     }
 
     private void showConfigError(final String message) {
+        if (!ConfigManager.hasAvailableConfig()) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (isActivityUnavailable()) return;
+                    showNoConfigHome();
+                }
+            });
+            return;
+        }
         final String dialogMessage = message == null || message.trim().isEmpty()
                 || "-1".equals(message.trim())
                 ? "所有配置均加载失败，请检查网络或配置地址" : message;
@@ -544,6 +560,10 @@ public class HomeActivity extends BaseActivity {
             @Override
             public void run() {
                 if (isActivityUnavailable()) return;
+                if (!ConfigManager.hasAvailableConfig()) {
+                    showNoConfigHome();
+                    return;
+                }
                 if (mConfigErrorDialog == null) {
                     mConfigErrorDialog = new TipDialog(HomeActivity.this, dialogMessage,
                             "重试", "取消", new TipDialog.OnListener() {
@@ -570,6 +590,27 @@ public class HomeActivity extends BaseActivity {
                 if (!mConfigErrorDialog.isShowing()) mConfigErrorDialog.show();
             }
         });
+    }
+
+    /** 首次安装或无任何可用源配置时，直接显示空主页，不弹出「所有配置均加载失败」提示。 */
+    private void showNoConfigHome() {
+        emptyConfigHome = true;
+        attemptedConfigIds.clear();
+        dataInitOk = false;
+        jarInitOk = false;
+        homeSortLoading = false;
+        loadingSourceKey = null;
+        previousHomeName = null;
+        previousHomeSource = null;
+        randomHomeActive = false;
+        randomHomeRetryCount = 0;
+        dismissConfigErrorDialog();
+        showSuccess();
+        clearHomePages();
+        sortAdapter.setNewData(DefaultConfig.adjustSort("", new ArrayList<>(), true));
+        initViewPager(null);
+        tvName.setText(R.string.app_name);
+        tvName.clearAnimation();
     }
 
     private void hideConfigLoading() {
@@ -745,6 +786,11 @@ public class HomeActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (emptyConfigHome && ConfigManager.hasAvailableConfig()) {
+            emptyConfigHome = false;
+            refreshHome(true);
+            return;
+        }
         refreshTopInfoTextSize();
         mHandler.removeCallbacks(refreshTopInfoTextSizeRunnable);
         mHandler.postDelayed(refreshTopInfoTextSizeRunnable, 350);

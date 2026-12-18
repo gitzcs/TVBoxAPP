@@ -202,6 +202,30 @@ public class ConfigManager {
         return getConfig(getHomeConfigId());
     }
 
+    /**
+     * 当前是否存在可用的源配置（生效的 API_URL 非空，或配置列表中存在已启用且地址非空的条目）。
+     *
+     * <p>首次安装或全部配置已停用时返回 false，首页据此直接展示空主页，不弹「所有配置均加载失败」提示。
+     */
+    public static boolean hasAvailableConfig() {
+        return hasAvailableConfig(Hawk.get(HawkConfig.API_URL, ""), getConfigs());
+    }
+
+    /** 纯函数版本，便于单测验证「无可用源配置」判定。 */
+    public static boolean hasAvailableConfig(String apiUrl, List<ConfigBean> configs) {
+        if (apiUrl != null && !apiUrl.trim().isEmpty()) {
+            return true;
+        }
+        if (configs != null) {
+            for (ConfigBean cb : configs) {
+                if (cb != null && cb.enabled && cb.apiUrl != null && !cb.apiUrl.trim().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // ---------------- 迁移 ----------------
 
     /**
