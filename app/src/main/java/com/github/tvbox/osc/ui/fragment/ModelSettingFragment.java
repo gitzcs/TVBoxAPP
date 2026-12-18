@@ -231,7 +231,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
             @Override
             public boolean onLongClick(View v) {
                 FastClickCheckUtil.check(v);
-                com.github.tvbox.osc.update.UpdateManager.editUpdateUrl(mActivity, null);
+                com.github.tvbox.osc.update.UpdateManager.openUpdateSettings(mActivity, null);
                 return true;
             }
         });

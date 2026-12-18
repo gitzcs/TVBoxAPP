@@ -54,10 +54,16 @@ public class HawkConfig {
     public static final String LIVE_GROUP_INDEX = "live_group_index";
     public static final String LIVE_GROUP_LIST = "live_group_list";
     public static final String LIVE_API_URL = "live_api_url";
-    /** 自动更新的 update.json 地址；空串表示未配置、不检查更新 */
+    /** 自动更新的 update.json 地址；空串表示使用内置默认地址 */
     public static final String UPDATE_URL = "update_url";
     /** 上次静默检查更新的时间戳（毫秒），用于 24 小时节流 */
     public static final String UPDATE_LAST_CHECK = "update_last_check";
+    /** 自动更新是否优先使用 GitHub 加速镜像，默认 true */
+    public static final String UPDATE_ACCELERATED = "update_accelerated";
+    /** 上次成功获取更新清单的线路 host */
+    public static final String UPDATE_CHECK_LINE = "update_check_line";
+    /** 上次成功校验下载更新包的线路 host */
+    public static final String UPDATE_DOWNLOAD_LINE = "update_download_line";
     public static final String M3U8_PURIFY = "m3u8_purify";
     /** 去广告（m3u8 净化）默认开启；用户手动关闭后以 Hawk 存储值为准 */
     public static final boolean DEFAULT_M3U8_PURIFY = true;

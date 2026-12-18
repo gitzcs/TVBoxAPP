@@ -56,6 +56,18 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tvUpdateLine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_10"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="正在选择线路…"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_20" />
+
+        <TextView
             android:id="@+id/updateCancelBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

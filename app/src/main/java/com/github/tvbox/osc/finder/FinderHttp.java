@@ -45,13 +45,19 @@ public final class FinderHttp {
         return get(url, headers, DEFAULT_TIMEOUT_SECONDS);
     }
 
-    /** GET，带自定义请求头与超时。 */
+    /** GET，带自定义请求头与超时（秒）。 */
     public static FinderResult get(String url, Map<String, String> headers, int timeoutSeconds) {
+        return get(url, headers, TimeUnit.SECONDS.toMillis(timeoutSeconds));
+    }
+
+    /** GET，带自定义请求头与毫秒级超时。 */
+    public static FinderResult get(String url, Map<String, String> headers, long timeoutMs) {
         if (url == null || !url.startsWith("http")) {
             return FinderResult.fail("URL 非法: " + url);
         }
+        long safeTimeoutMs = Math.max(1000L, timeoutMs);
         try {
-            OkHttpClient client = OkHttp.client(TimeUnit.SECONDS.toMillis(timeoutSeconds));
+            OkHttpClient client = OkHttp.client(safeTimeoutMs);
             okhttp3.Request.Builder builder = new okhttp3.Request.Builder()
                     .url(url)
                     .tag(TAG)

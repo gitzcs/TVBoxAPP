@@ -27,6 +27,7 @@ public class UpdateProgressDialog extends BaseDialog {
     private ProgressBar progressBar;
     private TextView tvPercent;
     private TextView tvSize;
+    private TextView tvLine;
 
     public UpdateProgressDialog(@NonNull Context context, OnCancelListener listener) {
         super(context);
@@ -36,6 +37,7 @@ public class UpdateProgressDialog extends BaseDialog {
         progressBar = findViewById(R.id.updateProgressBar);
         tvPercent = findViewById(R.id.tvUpdatePercent);
         tvSize = findViewById(R.id.tvUpdateSize);
+        tvLine = findViewById(R.id.tvUpdateLine);
         findViewById(R.id.updateCancelBtn).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -49,6 +51,11 @@ public class UpdateProgressDialog extends BaseDialog {
 
     /** 主线程更新进度；total 未知时只显示已下载大小。 */
     public void updateProgress(int percent, long done, long total) {
+        updateProgress(percent, done, total, null);
+    }
+
+    /** 主线程更新进度与当前下载线路名称。 */
+    public void updateProgress(int percent, long done, long total, String lineLabel) {
         if (progressBar == null) {
             return;
         }
@@ -62,6 +69,9 @@ public class UpdateProgressDialog extends BaseDialog {
         tvSize.setText(total > 0
                 ? formatSize(done) + " / " + formatSize(total)
                 : formatSize(done));
+        if (tvLine != null && lineLabel != null && !lineLabel.isEmpty()) {
+            tvLine.setText("线路：" + lineLabel);
+        }
     }
 
     private static String formatSize(long bytes) {
