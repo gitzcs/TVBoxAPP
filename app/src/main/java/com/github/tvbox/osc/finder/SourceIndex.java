@@ -224,7 +224,9 @@ public final class SourceIndex {
          * 主动推给用户——用户真要，可以在「视频源自动获取」页手动粘贴地址验证。
          */
         private static final List<String> DEFAULT_EXCLUDES = Collections.unmodifiableList(
-                Arrays.asList("9918", "99188", "0707", "adult"));
+                Arrays.asList("9918", "99188", "0707", "adult", "/h/xb/", "/xb/",
+                        "tvbox18", "课堂", "alistjar", "example", "bili.json",
+                        "四虎", "国产传媒", "小丑撸"));
 
         private boolean enabled = true;
         private List<String> queries;
@@ -291,15 +293,23 @@ public final class SourceIndex {
 
     /** 验证参数。 */
     public static final class Probe {
-        private int maxSitesPerConfig = 3;
+        private int maxSitesPerConfig = 5;
         private long budgetMs = 25000L;
+        private int requestTimeoutSeconds = 10;
 
         public int getMaxSitesPerConfig() {
-            return maxSitesPerConfig <= 0 ? 3 : maxSitesPerConfig;
+            return maxSitesPerConfig <= 0 ? 5 : maxSitesPerConfig;
         }
 
         public long getBudgetMs() {
             return budgetMs <= 0 ? 25000L : budgetMs;
+        }
+
+        public int getRequestTimeoutSeconds() {
+            if (requestTimeoutSeconds <= 0) {
+                return 10;
+            }
+            return Math.max(5, Math.min(requestTimeoutSeconds, 20));
         }
     }
 

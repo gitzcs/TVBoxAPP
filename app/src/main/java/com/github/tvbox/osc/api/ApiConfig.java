@@ -24,12 +24,14 @@ import com.github.tvbox.osc.bean.LiveSettingItem;
 import com.github.tvbox.osc.bean.ParseBean;
 import com.github.tvbox.osc.bean.ProxyRule;
 import com.github.tvbox.osc.bean.SourceBean;
+import com.github.tvbox.osc.finder.GithubMirrorFetcher;
 import com.github.tvbox.osc.finder.LocalSourceStore;
 import com.github.tvbox.osc.finder.SourceFinder;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.util.AES;
 import com.github.tvbox.osc.util.AdBlocker;
 import com.github.tvbox.osc.util.DefaultConfig;
+import com.github.tvbox.osc.util.DevicePerf;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.HistoryHelper;
@@ -491,59 +493,23 @@ public class ApiConfig {
             public void run() {
                 File result = null;
                 String error = "";
-                okhttp3.Response response = null;
-                InputStream inputStream = null;
-                FileOutputStream outputStream = null;
-                File temp = new File(cache.getAbsolutePath() + ".tmp");
                 try {
-                    File cacheDir = cache.getParentFile();
-                    if (cacheDir != null && !cacheDir.exists()) cacheDir.mkdirs();
-                    if (temp.exists()) temp.delete();
-                    okhttp3.Request request = new okhttp3.Request.Builder()
-                            .url(url)
-                            .header("User-Agent", userAgent)
-                            .build();
-                    okhttp3.OkHttpClient client = OkGoHelper.getDefaultClient();
-                    if (client == null) client = com.github.catvod.net.OkHttp.client();
-                    response = client.newCall(request).execute();
-                    if (!response.isSuccessful()) {
-                        error = "HTTP " + response.code();
-                    } else if (response.body() == null) {
-                        error = "empty body";
-                    } else if (isJarInImg) {
-                        String respData = response.body().string();
-                        LOG.i("echo---jar Response: " + respData);
-                        byte[] imgJar = getImgJar(respData);
-                        if (imgJar == null || imgJar.length == 0) {
-                            error = "empty img jar";
+                    if (!isJarInImg) {
+                        // 统一走 GitHub 加速镜像 + 慢线换线 + ZIP 魔数校验，避免国内 raw 10KB/s 卡死数分钟
+                        File downloaded = GithubMirrorFetcher.downloadBinary(url, cache, true, null);
+                        if (downloaded != null && downloaded.exists()) {
+                            result = downloaded;
                         } else {
-                            outputStream = new FileOutputStream(temp);
-                            outputStream.write(imgJar);
-                            outputStream.flush();
-                            closeQuietly(outputStream);
-                            outputStream = null;
-                            result = replaceCache(temp, cache);
+                            error = "download failed";
                         }
                     } else {
-                        inputStream = response.body().byteStream();
-                        outputStream = new FileOutputStream(temp);
-                        byte[] buffer = new byte[16384];
-                        int bytesRead;
-                        while ((bytesRead = inputStream.read(buffer)) != -1) {
-                            outputStream.write(buffer, 0, bytesRead);
+                        result = downloadImgJarWithMirrors(url, cache);
+                        if (result == null) {
+                            error = "empty img jar";
                         }
-                        outputStream.flush();
-                        closeQuietly(outputStream);
-                        outputStream = null;
-                        result = replaceCache(temp, cache);
                     }
                 } catch (Throwable th) {
                     error = th.getMessage();
-                } finally {
-                    closeQuietly(inputStream);
-                    closeQuietly(outputStream);
-                    if (response != null) closeQuietly(response.body());
-                    if (result == null && temp.exists()) temp.delete();
                 }
                 final File finalResult = result;
                 final String finalError = error;
@@ -555,6 +521,34 @@ public class ApiConfig {
                 });
             }
         });
+    }
+
+    private File downloadImgJarWithMirrors(String url, File cache) {
+        for (String attempt : GithubMirrorFetcher.candidateUrls(url, GithubMirrorFetcher.shouldPreferMirror())) {
+            String respData = com.github.catvod.net.OkHttp.string(attempt, 15_000L);
+            if (TextUtils.isEmpty(respData)) continue;
+            byte[] imgJar = getImgJar(respData);
+            if (imgJar == null || imgJar.length < 4) continue;
+            if (!(imgJar[0] == 0x50 && imgJar[1] == 0x4B)) continue;
+            File temp = new File(cache.getAbsolutePath() + ".tmp");
+            FileOutputStream outputStream = null;
+            try {
+                File cacheDir = cache.getParentFile();
+                if (cacheDir != null && !cacheDir.exists()) cacheDir.mkdirs();
+                outputStream = new FileOutputStream(temp);
+                outputStream.write(imgJar);
+                outputStream.flush();
+                closeQuietly(outputStream);
+                outputStream = null;
+                File replaced = replaceCache(temp, cache);
+                GithubMirrorFetcher.rememberAccelHost(attempt);
+                return replaced;
+            } catch (Throwable ignored) {
+                closeQuietly(outputStream);
+                if (temp.exists()) temp.delete();
+            }
+        }
+        return null;
     }
 
     private File replaceCache(File temp, File cache) throws IOException {
@@ -582,7 +576,8 @@ public class ApiConfig {
         File cache = new File(App.getInstance().getFilesDir().getAbsolutePath() + "/csp/"+MD5.string2MD5(jarUrl)+".jar");
 
         if (!md5.isEmpty() || useCache) {
-            if (cache.exists() && (useCache || MD5.getFileMd5(cache).equalsIgnoreCase(md5))) {
+            if (cache.exists() && GithubMirrorFetcher.looksLikeValidJar(cache)
+                    && (useCache || MD5.getFileMd5(cache).equalsIgnoreCase(md5))) {
                 if (cache.exists()) {
                     loadJarAsync(cache, new JarLoadCallback() {
                         @Override
@@ -604,7 +599,9 @@ public class ApiConfig {
                 return;
             }
         }else {
-            if (Boolean.parseBoolean(jarCache) && cache.exists() && !FileUtils.isWeekAgo(cache)) {
+            if (Boolean.parseBoolean(jarCache) && cache.exists()
+                    && GithubMirrorFetcher.looksLikeValidJar(cache)
+                    && !FileUtils.isWeekAgo(cache)) {
                 LOG.i("echo-load jar jarCache:"+jarUrl);
                 if (cache.exists()) {
                     loadJarAsync(cache, new JarLoadCallback() {
@@ -800,8 +797,9 @@ public class ApiConfig {
         danmaku = DefaultConfig.safeJsonString(infoJson, "danmaku", "");
         // wallpaper
         wallpaper = DefaultConfig.safeJsonString(infoJson, "wallpaper", "");
-        // 远端站点源
+        // 远端站点源：首次进入新配置时优先选直连采集站（免 JAR 秒开，低端机更稳）
         SourceBean firstSite = null;
+        SourceBean firstDirectSite = null;
         for (JsonElement opt : infoJson.get("sites").getAsJsonArray()) {
             JsonObject obj = (JsonObject) opt;
             if (!obj.has("key") || !obj.has("type") || !obj.has("api")) {
@@ -831,7 +829,13 @@ public class ApiConfig {
             sb.setClickSelector(DefaultConfig.safeJsonString(obj, "click", ""));
             sb.setStyle(DefaultConfig.safeJsonString(obj, "style", ""));
             if (firstSite == null) firstSite = sb;
+            if (firstDirectSite == null && (sb.getType() == 0 || sb.getType() == 1)) {
+                firstDirectSite = sb;
+            }
             sourceBeanList.put(siteKey, sb);
+        }
+        if (firstDirectSite != null) {
+            firstSite = firstDirectSite;
         }
         if (sourceBeanList != null && sourceBeanList.size() > 0) {
             String home = Hawk.get(HawkConfig.HOME_API, "");
@@ -1517,11 +1521,48 @@ public class ApiConfig {
         }
         else {
             currentPyKey = "";
+            ensureMainJarLoadedSync(sourceBean);
             return jarLoader.getSpider(sourceBean.getKey(), sourceBean.getApi(), sourceBean.getExt(), sourceBean.getJar());
         }
     }
 
+    /** 首页走直连站懒加载跳过主 JAR 后，首次切到爬虫站时按需补加载主 JAR。 */
+    private synchronized void ensureMainJarLoadedSync(SourceBean sourceBean) {
+        if (jarLoader.hasMainJar()) {
+            return;
+        }
+        String targetSpider = (sourceBean != null && !TextUtils.isEmpty(sourceBean.getJar()))
+                ? sourceBean.getJar() : this.spider;
+        if (TextUtils.isEmpty(targetSpider)) {
+            return;
+        }
+        String[] urls = targetSpider.split(";md5;");
+        String jarUrl = urls[0];
+        if (TextUtils.isEmpty(jarUrl) || jarUrl.startsWith("img+")) {
+            return;
+        }
+        LOG.i("按需加载主 JAR：" + jarUrl);
+        loadJar(true, targetSpider, new LoadConfigCallback() {
+            @Override
+            public void success() {
+            }
+
+            @Override
+            public void notice(String msg) {
+            }
+
+            @Override
+            public void error(String msg) {
+            }
+        }, 0);
+    }
+
     public void warmSearchSpiders() {
+        final int maxWarm = DevicePerf.recommendedWarmSpiderLimit();
+        if (maxWarm <= 0) {
+            LOG.i("低端/低内存设备跳过启动期爬虫预热，改为按需加载");
+            return;
+        }
         final ArrayList<SourceBean> sources = new ArrayList<>(sourceBeanList.values());
         final SourceBean home = getHomeSourceBean();
         final Set<String> sharedSpiderApis = new HashSet<>();
@@ -1534,14 +1575,14 @@ public class ApiConfig {
         configLoadExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                LOG.i("echo-warm-spider start");
+                LOG.i("echo-warm-spider start limit=" + maxWarm);
                 int eligibleCount = 0;
                 for (SourceBean source : sources) {
                     if (source == null || source.getType() != 3 || !source.isSearchable()) continue;
                     if (home != null && TextUtils.equals(home.getKey(), source.getKey())) continue;
                     // 同类 Spider 可能通过静态状态保存 ext，不能在后台预热时交替初始化。
                     if (sharedSpiderApis.contains(source.getJar() + "|" + source.getApi())) continue;
-                    if (eligibleCount >= 10) break;
+                    if (eligibleCount >= maxWarm) break;
                     eligibleCount++;
                     String warmKey = source.getKey() + "|" + source.getApi() + "|" + source.getJar() + "|" + source.getExt();
                     synchronized (warmedSearchSpiderKeys) {

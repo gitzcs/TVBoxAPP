@@ -178,8 +178,10 @@ public class SourceFinderRankTest {
     public void githubMirrorsForRawUrl() {
         List<String> mirrors = SourceFinder.mirrorsFor(
                 "https://raw.githubusercontent.com/user/repo/main/config.json");
-        assertEquals(2, mirrors.size());
-        assertTrue(mirrors.get(0).contains("cdn.jsdelivr.net"));
+        assertEquals(5, mirrors.size());
+        assertTrue(mirrors.get(0).contains("gh-proxy.org"));
+        assertTrue(mirrors.get(1).contains("gh-proxy.com"));
+        assertTrue(mirrors.get(2).contains("cdn.jsdelivr.net"));
     }
 
     @Test

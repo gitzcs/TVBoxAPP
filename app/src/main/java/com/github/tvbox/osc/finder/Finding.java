@@ -55,6 +55,10 @@ public final class Finding {
     @SerializedName("sample_sites")
     private String sampleSites;
 
+    /** 实际验证通过的采集站 API 地址列表，供本地合并源优先置顶。 */
+    @SerializedName("verified_site_apis")
+    private java.util.List<String> verifiedSiteApis;
+
     /** 是否通过验证。 */
     private boolean usable;
 
@@ -86,6 +90,12 @@ public final class Finding {
      * 下一次刷新时该地址可能已经存在了，落盘反而会把过期结论固化。
      */
     private transient boolean notFound;
+
+    /**
+     * 本次探测是否已成功下载并解析配置正文（例如配置可解析但 0 采集站或站点全死）。
+     * 为 true 时换镜像只会拿到同一份配置，无需再重复试镜像。
+     */
+    private transient boolean configFetched;
 
     public Finding() {
     }
@@ -229,6 +239,22 @@ public final class Finding {
 
     public void setNotFound(boolean notFound) {
         this.notFound = notFound;
+    }
+
+    public boolean isConfigFetched() {
+        return configFetched;
+    }
+
+    public void setConfigFetched(boolean configFetched) {
+        this.configFetched = configFetched;
+    }
+
+    public java.util.List<String> getVerifiedSiteApis() {
+        return verifiedSiteApis == null ? java.util.Collections.<String>emptyList() : verifiedSiteApis;
+    }
+
+    public void setVerifiedSiteApis(java.util.List<String> verifiedSiteApis) {
+        this.verifiedSiteApis = verifiedSiteApis;
     }
 
     // ---------------- 展示 ----------------

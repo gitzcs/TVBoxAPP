@@ -153,10 +153,11 @@ public final class RepoScanner {
         return "main";
     }
 
-    /** 用 README 探测分支是否存在；raw 不通时走镜像，404 说明分支确实不存在。 */
+    /** 用 README 探测分支是否存在；优先走 GitHub 加速镜像，再回退官方 raw 与 jsDelivr，404 说明分支确实不存在。 */
     private static boolean branchReachable(String fullName, String branch) {
-        String[] urls = {rawUrl(fullName, branch, "README.md"),
-                mirrorUrl(fullName, branch, "README.md")};
+        String raw = rawUrl(fullName, branch, "README.md");
+        List<String> urls = SourceFinder.mirrorsFor(raw);
+        urls.add(raw);
         for (String url : urls) {
             FinderResult r = FinderHttp.get(url, null, FinderHttp.PROBE_TIMEOUT_SECONDS);
             if (r.isOk()) {
@@ -206,9 +207,10 @@ public final class RepoScanner {
         if (query == null || query.trim().isEmpty()) {
             return out;
         }
-        String url = API + "/search/repositories?q="
-                + enc(query.trim()) + "&sort=stars&per_page=" + Math.max(1, Math.min(max, 20));
-        FinderResult r = FinderHttp.get(url, githubHeaders());
+        String path = "/search/repositories?q="
+                + enc(query.trim()) + "&sort=stars&per_page=" + Math.max(1, Math.min(max * 2, 20));
+        String url = API + path;
+        FinderResult r = FinderHttp.get(url, githubHeaders(), FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!r.isOk()) {
             LOG.w("GitHub 搜索失败（将降级到内置索引）：" + r.getMessage());
             return out;
@@ -246,7 +248,7 @@ public final class RepoScanner {
         } catch (Exception e) {
             LOG.w("解析 GitHub 搜索结果失败：" + e.getMessage());
         }
-        return out;
+        return SearchIndexScanner.filterQualityRepos(out, max);
     }
 
     // ---------------- 仓库扫描 ----------------
@@ -349,7 +351,8 @@ public final class RepoScanner {
     }
 
     private List<String> listByGithubTree(String fullName, String branch, List<String> notes) {
-        FinderResult r = FinderHttp.get(apiTreeUrl(fullName, branch), githubHeaders());
+        FinderResult r = FinderHttp.get(apiTreeUrl(fullName, branch), githubHeaders(),
+                FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!r.isOk()) {
             notes.add("文件树 API 不可用（多被限流）");
             return Collections.emptyList();
@@ -422,10 +425,23 @@ public final class RepoScanner {
     private List<String> readmeUrls(String fullName, String branch) {
         List<String> out = new ArrayList<>();
         for (String file : cfg.getReadmeCandidates()) {
-            // raw 与 jsDelivr 镜像各试一次：部分网络屏蔽 raw.githubusercontent.com
-            String[] urls = {rawUrl(fullName, branch, file), mirrorUrl(fullName, branch, file)};
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            // 优先经 GitHub 加速镜像获取 README，再回退官方 raw（控制最多 3 条线路、每条 5 秒，避免无 README 仓库卡死扫描）
+            String raw = rawUrl(fullName, branch, file);
+            List<String> allMirrors = SourceFinder.mirrorsFor(raw);
+            List<String> urls = new ArrayList<>();
+            int mirrorCap = Math.min(3, allMirrors.size());
+            for (int i = 0; i < mirrorCap; i++) {
+                urls.add(allMirrors.get(i));
+            }
+            urls.add(raw);
             for (String url : urls) {
-                FinderResult r = FinderHttp.get(url, null);
+                if (Thread.currentThread().isInterrupted()) {
+                    break;
+                }
+                FinderResult r = FinderHttp.get(url, null, 5);
                 if (!r.isOk()) {
                     if (r.isNotFound()) {
                         break; // 文件确定不存在，镜像也不必再试
@@ -464,9 +480,11 @@ public final class RepoScanner {
         String probe = "/" + lower;
         String[] skip = {"/node_modules/", "/jar/", "/assets/", "/.github/", "/src/",
                 "/test/", "/tests/", "/docs/", "/gradle/", "/dist/", "/public/",
-                "/static/", "/build/", "package.json", "package-lock", "tsconfig",
-                "manifest.json", "dependabot", ".eslintrc", "composer.json",
-                "renovate.json"};
+                "/static/", "/build/", "/xbpq/", "/js/", "/h/xb/", "/xb/", "/h/",
+                "package.json", "package-lock", "tsconfig", "manifest.json", "dependabot",
+                ".eslintrc", "composer.json", "renovate.json", "doc_status.json",
+                "live_sources.json", "_status.json", "alistjar", "example", "bili.json",
+                "live.json", "iptv", "课堂", "教育", "四虎", "国产传媒", "小丑撸"};
         for (String s : skip) {
             if (probe.contains(s)) {
                 return false;

@@ -103,4 +103,24 @@ public class LocalSourceMergerTest {
         assertNull(LocalSourceStore.fileFor(null, "https://a.com/x.json"));
         assertTrue(LocalSourceStore.isLocal(LocalSourceStore.MERGED_URL));
     }
+
+    @Test
+    public void promoteVerifiedDirectSitesPutsVerifiedDirectFirstAndCapsSpiders() {
+        String raw = "{\"sites\":["
+                + "{\"key\":\"s1\",\"name\":\"爬虫1\",\"type\":3,\"api\":\"csp_1\"},"
+                + "{\"key\":\"d1\",\"name\":\"死直连\",\"type\":1,\"api\":\"http://dead.com/api.php/provide/vod/\"},"
+                + "{\"key\":\"s2\",\"name\":\"爬虫2\",\"type\":3,\"api\":\"csp_2\"},"
+                + "{\"key\":\"d2\",\"name\":\"已验直连\",\"type\":1,\"api\":\"https://good.com/api.php/provide/vod/\"},"
+                + "{\"key\":\"d2dup\",\"name\":\"已验直连XML\",\"type\":0,\"api\":\"http://good.com/api.php/provide/vod/at/xml\"}"
+                + "]}";
+        JsonObject cfg = json(raw);
+        int count = LocalSourceMerger.promoteVerifiedDirectSites(
+                cfg, Arrays.asList("https://good.com/api.php/provide/vod"), 1);
+        // 2 个直连站（已验置顶 + XML 同后端去重）+ 1 个截断后的爬虫站
+        assertEquals(3, count);
+        JsonArray sites = cfg.getAsJsonArray("sites");
+        assertEquals("d2", sites.get(0).getAsJsonObject().get("key").getAsString());
+        assertEquals("d1", sites.get(1).getAsJsonObject().get("key").getAsString());
+        assertEquals("s1", sites.get(2).getAsJsonObject().get("key").getAsString());
+    }
 }

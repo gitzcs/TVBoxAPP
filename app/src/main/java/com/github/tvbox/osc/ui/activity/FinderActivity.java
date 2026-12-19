@@ -15,6 +15,7 @@ import com.github.tvbox.osc.bean.ConfigBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.finder.AutoSourceManager;
 import com.github.tvbox.osc.finder.Finding;
+import com.github.tvbox.osc.finder.SourceFinder;
 import com.github.tvbox.osc.ui.dialog.TipDialog;
 import com.github.tvbox.osc.util.ConfigManager;
 import com.github.tvbox.osc.util.LOG;
@@ -123,12 +124,13 @@ public class FinderActivity extends BaseActivity implements AutoSourceManager.Li
         btnRefresh.setAlpha(refreshing ? 0.45f : 1.0f);
     }
 
-    /** 刷新列表：内容有变化才重建，避免频繁刷新导致黑闪。 */
+    /** 刷新列表：内容有变化才重建，按质量排序（可用且可播放的排在最前）。 */
     private void refreshList() {
-        List<Finding> all = AutoSourceManager.get(this).allCached();
+        List<Finding> all = SourceFinder.rank(AutoSourceManager.get(this).allCached());
         StringBuilder sb = new StringBuilder();
         for (Finding f : all) {
-            sb.append(f.getUrl()).append(':').append(f.isUsable()).append(';');
+            sb.append(f.getUrl()).append(':').append(f.isUsable())
+                    .append(':').append(f.isPlayable()).append(';');
         }
         String sig = sb.toString();
         if (sig.equals(lastSig)) {

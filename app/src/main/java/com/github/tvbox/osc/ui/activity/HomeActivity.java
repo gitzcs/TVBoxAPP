@@ -55,6 +55,7 @@ import com.github.tvbox.osc.ui.tv.widget.ViewObj;
 import com.github.tvbox.osc.util.AppManager;
 import com.github.tvbox.osc.util.ConfigManager;
 import com.github.tvbox.osc.util.DefaultConfig;
+import com.github.tvbox.osc.util.DevicePerf;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -407,6 +408,12 @@ public class HomeActivity extends BaseActivity {
         tvNameAnimation();
         showLoading();
         if (dataInitOk && !jarInitOk) {
+            if (!needsJarForHome()) {
+                // 当前首页源是直连采集站（0/1/4）或 JS/Py 站点时，不阻塞等待几 MB 远程 JAR 下载，秒开首页
+                jarInitOk = true;
+                initData();
+                return;
+            }
             if (!ApiConfig.get().getSpider().isEmpty()) {
                 ApiConfig.get().loadJar(useCacheConfig, ApiConfig.get().getSpider(), new ApiConfig.LoadConfigCallback() {
                     @Override
@@ -620,7 +627,31 @@ public class HomeActivity extends BaseActivity {
         showSuccess();
     }
 
+    /** 当前首页源是否需要先同步加载顶层 JAR；直连采集站与 JS/Py 站点可跳过阻塞，按需懒加载。 */
+    static boolean needsJarForHome(String spider, SourceBean home) {
+        if (spider == null || spider.trim().isEmpty()) {
+            return false;
+        }
+        if (home == null || home.getKey() == null || home.getKey().isEmpty()) {
+            return true;
+        }
+        int type = home.getType();
+        if (type == 0 || type == 1 || type == 4) {
+            return false;
+        }
+        String api = home.getApi();
+        if (api != null && (api.endsWith(".js") || api.contains(".js?") || api.contains(".py"))) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean needsJarForHome() {
+        return needsJarForHome(ApiConfig.get().getSpider(), ApiConfig.get().getHomeSourceBean());
+    }
+
     private void warmSearchSpidersOnce() {
+        if (DevicePerf.recommendedWarmSpiderLimit() <= 0) return;
         if (searchSpiderWarmStarted) return;
         searchSpiderWarmStarted = true;
         ApiConfig.get().warmSearchSpiders();

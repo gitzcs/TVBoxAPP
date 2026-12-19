@@ -195,6 +195,87 @@ public final class LocalSourceMerger {
         return new Result(out, sourceCount, sites.size(), spiderSites, duplicates);
     }
 
+    /**
+     * 合并后整理站点顺序并瘦身（供 {@link LocalSourceBuilder} 生成最终本地合并源时调用）：
+     * <ol>
+     *     <li>直连采集站（type 0/1/4）按后端去重，并按实测验证通过的站优先置顶</li>
+     *     <li>其余直连站紧随其后，确保首屏与随机换源免 JAR 秒开</li>
+     *     <li>type 3 爬虫站排在直连站之后，按 {@code maxSpiderSites} 截断瘦身，减轻低端设备内存与解析压力</li>
+     * </ol>
+     */
+    public static int promoteVerifiedDirectSites(JsonObject config, List<String> verifiedApis,
+                                                 int maxSpiderSites) {
+        if (config == null || !config.has("sites") || !config.get("sites").isJsonArray()) {
+            return 0;
+        }
+        JsonArray sites = config.getAsJsonArray("sites");
+        Set<String> verifiedSet = new HashSet<>();
+        if (verifiedApis != null) {
+            for (String api : verifiedApis) {
+                String norm = normalizeDirectApi(api);
+                if (!norm.isEmpty()) {
+                    verifiedSet.add(norm);
+                }
+            }
+        }
+        List<JsonObject> verifiedDirect = new ArrayList<>();
+        List<JsonObject> otherDirect = new ArrayList<>();
+        List<JsonObject> spiders = new ArrayList<>();
+        Set<String> seenDirectBackends = new HashSet<>();
+        Set<String> seenSpiderSigs = new HashSet<>();
+
+        for (JsonElement el : sites) {
+            if (el == null || !el.isJsonObject()) continue;
+            JsonObject site = el.getAsJsonObject();
+            int type = site.has("type") ? site.get("type").getAsInt() : -1;
+            if (type == 0 || type == 1 || type == 4) {
+                String api = string(site, "api");
+                String backend = normalizeDirectApi(api);
+                if (!seenDirectBackends.add(backend)) {
+                    continue;
+                }
+                if (verifiedSet.contains(normalizeDirectApi(api))) {
+                    verifiedDirect.add(site);
+                } else {
+                    otherDirect.add(site);
+                }
+            } else {
+                String sig = type + "|" + string(site, "api") + "|"
+                        + (site.has("ext") ? site.get("ext").toString() : "") + "|"
+                        + string(site, "jar");
+                if (!seenSpiderSigs.add(sig)) {
+                    continue;
+                }
+                if (maxSpiderSites <= 0 || spiders.size() < maxSpiderSites) {
+                    spiders.add(site);
+                }
+            }
+        }
+
+        JsonArray reordered = new JsonArray();
+        for (JsonObject s : verifiedDirect) reordered.add(s);
+        for (JsonObject s : otherDirect) reordered.add(s);
+        for (JsonObject s : spiders) reordered.add(s);
+        config.add("sites", reordered);
+        return reordered.size();
+    }
+
+    static String normalizeDirectApi(String api) {
+        if (api == null) return "";
+        String s = api.trim().toLowerCase();
+        s = s.replaceFirst("^https?://", "");
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (s.endsWith("/at/xml")) {
+            s = s.substring(0, s.length() - "/at/xml".length());
+            while (s.endsWith("/")) {
+                s = s.substring(0, s.length() - 1);
+            }
+        }
+        return s;
+    }
+
     /** 走 JarLoader 的 type 3 站点；js / py 站点有各自的加载器，不需要 jar。 */
     private static boolean isJarSpider(String api) {
         return !(api.endsWith(".js") || api.contains(".js?") || api.contains(".py"));

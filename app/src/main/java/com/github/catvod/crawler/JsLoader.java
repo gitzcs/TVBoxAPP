@@ -111,28 +111,17 @@ public class JsLoader {
                 }
             }
         }
-        try {
-            Response response = OkGo.<File>get(jar).execute();
-            InputStream is = response.body().byteStream();
-            OutputStream os = new FileOutputStream(cache);
-            try {
-                byte[] buffer = new byte[2048];
-                int length;
-                while ((length = is.read(buffer)) > 0) {
-                    os.write(buffer, 0, length);
-                }
-            } finally {
-                try {
-                    is.close();
-                    os.close();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
+        if (com.github.tvbox.osc.finder.GithubMirrorFetcher.looksLikeValidJar(cache)) {
             loadClassLoader(cache.getAbsolutePath(), key);
+            if (classes.containsKey(key)) {
+                Log.i("JSLoader", "echo-loadJarInternal cached");
+                return classes.get(key);
+            }
+        }
+        File downloaded = com.github.tvbox.osc.finder.GithubMirrorFetcher.downloadBinary(jar, cache, true, null);
+        if (downloaded != null && downloaded.isFile()) {
+            loadClassLoader(downloaded.getAbsolutePath(), key);
             return classes.get(key);
-        } catch (Throwable e) {
-            e.printStackTrace();
         }
         return null;
     }

@@ -128,10 +128,10 @@ public final class CodeHostScanner {
             url = "https://gitee.com/api/v5/search/repositories?q="
                     + enc(query.trim()) + "&per_page=" + limit;
         }
-        FinderResult result = FinderHttp.get(url, null);
+        FinderResult result = FinderHttp.get(url, null, FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!result.isOk()) {
             LOG.w(platform.label() + " 搜索失败：" + result.getMessage());
-            return Collections.emptyList();
+            return null;
         }
         return parseRepos(result.getData());
     }
@@ -206,7 +206,7 @@ public final class CodeHostScanner {
             url = "https://gitee.com/api/v5/repos/" + repo
                     + "/git/trees/" + enc(branch) + "?recursive=1";
         }
-        FinderResult result = FinderHttp.get(url, null);
+        FinderResult result = FinderHttp.get(url, null, FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!result.isOk()) {
             notes.add("文件树 API 不可用");
             return Collections.emptyList();
@@ -243,7 +243,7 @@ public final class CodeHostScanner {
     private List<String> readmeUrls(String repo, String branch) {
         List<String> out = new ArrayList<>();
         for (String file : cfg.getReadmeCandidates()) {
-            FinderResult result = FinderHttp.get(rawUrl(repo, branch, file), null);
+            FinderResult result = FinderHttp.get(rawUrl(repo, branch, file), null, FinderHttp.PROBE_TIMEOUT_SECONDS);
             if (!result.isOk()) continue;
             out.addAll(RepoScanner.extractConfigUrls(result.getData()));
             break;

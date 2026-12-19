@@ -49,6 +49,10 @@ public class JarLoader {
         return success;
     }
 
+    public boolean hasMainJar() {
+        return loaders.containsKey(MAIN_KEY);
+    }
+
     public void setRecentJarKey(String key) {
         if (TextUtils.isEmpty(key)) return;
         recent = realKey(key);
@@ -314,25 +318,20 @@ public class JarLoader {
     }
 
     private File download(String url, File file) {
-        InputStream is = null;
-        FileOutputStream os = null;
         try {
-            Response response = OkGo.<File>get(url).execute();
-            if (response.body() == null) return file;
-            is = response.body().byteStream();
-            os = new FileOutputStream(create(file));
-            byte[] buffer = new byte[16384];
-            int length;
-            while ((length = is.read(buffer)) != -1) {
-                if (Thread.interrupted()) return file;
-                os.write(buffer, 0, length);
+            // 优先复用主 JAR 缓存目录（ApiConfig 已下载过的同地址 JAR），避免重复拉取
+            File cspCached = new File(new File(App.getInstance().getFilesDir(), "csp"),
+                    MD5.string2MD5(url) + ".jar");
+            if (com.github.tvbox.osc.finder.GithubMirrorFetcher.looksLikeValidJar(cspCached)) {
+                return cspCached;
             }
-            os.flush();
+            // 统一经 GitHub 加速镜像 + 慢线换线 + PK 魔数校验下载，避免国内 raw 卡死或写入错误页
+            File fetched = com.github.tvbox.osc.finder.GithubMirrorFetcher.downloadBinary(url, file, true, null);
+            if (fetched != null && fetched.isFile()) {
+                return fetched;
+            }
         } catch (Throwable e) {
             e.printStackTrace();
-        } finally {
-            close(is);
-            close(os);
         }
         return file;
     }

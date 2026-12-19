@@ -229,9 +229,33 @@ public class SourceDiscoveryTest {
                 "package.json", "tsconfig.json", "manifest.json", "composer.json",
                 "src/main/config.json", "test/a.json", "docs/a.json",
                 "node_modules/x/config.json", "jar/x.json", "assets/a.json",
-                ".hidden/a.json", "a/b/c/d/e/f.json"}) {
+                "h/XB/GAOAA.json", "json/初中课堂.json", "lib/alistjar.example.json",
+                "lib/bili.json", ".hidden/a.json", "a/b/c/d/e/f.json"}) {
             assertFalse("应拒绝：" + p, RepoScanner.isConfigCandidate(p));
         }
+    }
+
+    @Test
+    public void buildCmsActionUrlReplacesExistingAcParam() {
+        assertEquals("https://api.apibdzy.com/api.php/provide/vod?ac=detail&ids=12345",
+                FinderProbe.buildCmsActionUrl(
+                        "https://api.apibdzy.com/api.php/provide/vod?ac=list", "detail", "ids=12345"));
+        assertEquals("https://example.com/api?from=tvbox&ac=videolist&t=1&pg=1",
+                FinderProbe.buildCmsActionUrl(
+                        "https://example.com/api?ac=list&from=tvbox", "videolist", "t=1", "pg=1"));
+        assertEquals("https://ffzy.tv/api.php/provide/vod/?ac=detail&t=2&pg=1",
+                FinderProbe.buildCmsActionUrl(
+                        "https://ffzy.tv/api.php/provide/vod/", "detail", "t=2", "pg=1"));
+    }
+
+    @Test
+    public void extractFirstVodIdSupportsJsonAndXml() {
+        assertEquals("67890", FinderProbe.extractFirstVodId(
+                "{\"list\":[{\"vod_id\":67890,\"vod_name\":\"测试影片\"}]}"));
+        assertEquals("abc-1", FinderProbe.extractFirstVodId(
+                "{\"list\":[{\"vod_id\":\"abc-1\"}]}"));
+        assertEquals("54321", FinderProbe.extractFirstVodId(
+                "<rss><list><video><id>54321</id><name>测试</name></video></list></rss>"));
     }
 
     @Test

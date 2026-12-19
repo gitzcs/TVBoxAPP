@@ -77,14 +77,47 @@ public class SearchIndexScannerTest {
         SourceIndex.IndexSite site = SourceIndex.parse("{"
                 + "\"indexSites\":[{"
                 + "\"baseUrl\":\"https://bdnb.cn/\","
-                + "\"maxRepos\":8,\"perPage\":12,\"sort\":\"updated\",\"order\":\"desc\""
+                + "\"maxRepos\":8,\"perPage\":16,\"sort\":\"stars\",\"order\":\"desc\""
                 + "}]}").indexSites().get(0);
 
         String url = SearchIndexScanner.searchUrl(site, "tvbox 接口", 8);
 
         assertTrue(url.startsWith("https://bdnb.cn/api/search?q=tvbox+%E6%8E%A5%E5%8F%A3"));
-        assertTrue(url.contains("&sort=updated&order=desc&page=1"));
-        assertTrue(url.contains("&per_page=8&scope=github"));
+        assertTrue(url.contains("&sort=stars&order=desc&page=1"));
+        assertTrue(url.contains("&per_page=16&scope=github"));
         assertFalse(url.contains("//api/search"));
+    }
+
+    @Test
+    public void filtersOutIptvHardwareAndAppNoiseRepos() {
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("youhunwl/TVAPP", "TV app list"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("j4Uq/TVBoxOSC", "TVBox client"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("dongyubin/IPTV", "IPTV m3u list"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("dongyubin/IPTV", "IPTV 直播源 点播汇总"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("qirenzhidao/tvbox18", "tvbox 18+ 接口"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("ilyakurdyukov/rk3528-tvbox", "Linux kernel"));
+        assertFalse(SearchIndexScanner.isLikelyConfigRepo("hoyittvggfh45/fanren-apk-plugins", "APK plugins"));
+
+        assertTrue(SearchIndexScanner.isLikelyConfigRepo("qist/tvbox", "tvbox config"));
+        assertTrue(SearchIndexScanner.isLikelyConfigRepo("2hacc/TVBox", "tvbox 接口"));
+        assertTrue(SearchIndexScanner.isLikelyConfigRepo("Zhou-Li-Bin/Tvbox-QingNing", "TVBox 接口"));
+        assertTrue(SearchIndexScanner.isLikelyConfigRepo("Dong-learn9/TVBox-zyjk", "资源接口"));
+        assertTrue(SearchIndexScanner.isLikelyConfigRepo("Lightconer/tvbox-ysc-config", "tvbox config"));
+    }
+
+    @Test
+    public void filterQualityReposPrefersHigherStarsAndDedupsTemplateForks() {
+        List<RepoScanner.Repo> input = java.util.Arrays.asList(
+                new RepoScanner.Repo("oiybu/tvbox-ysc-config", "main", 1, "tvbox"),
+                new RepoScanner.Repo("Lightconer/tvbox-ysc-config", "main", 781, "tvbox"),
+                new RepoScanner.Repo("dongyubin/IPTV", "main", 4795, "IPTV"),
+                new RepoScanner.Repo("2hacc/TVBox", "main", 5968, "tvbox 接口"),
+                new RepoScanner.Repo("cluntop/tvbox", "master", 815, "tvbox")
+        );
+        List<RepoScanner.Repo> filtered = SearchIndexScanner.filterQualityRepos(input, 5);
+        assertEquals(3, filtered.size());
+        assertEquals("2hacc/TVBox", filtered.get(0).fullName());
+        assertEquals("cluntop/tvbox", filtered.get(1).fullName());
+        assertEquals("Lightconer/tvbox-ysc-config", filtered.get(2).fullName());
     }
 }

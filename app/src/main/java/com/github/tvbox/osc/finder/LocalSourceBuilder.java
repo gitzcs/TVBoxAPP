@@ -3,6 +3,7 @@ package com.github.tvbox.osc.finder;
 import android.content.Context;
 
 import com.github.tvbox.osc.api.ApiConfig;
+import com.github.tvbox.osc.util.DevicePerf;
 import com.github.tvbox.osc.util.LOG;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -48,11 +49,15 @@ final class LocalSourceBuilder {
 
     Outcome build(List<Finding> usable, Progress progress) {
         List<LocalSourceMerger.Input> inputs = new ArrayList<>();
+        List<String> verifiedApis = new ArrayList<>();
         List<Finding> list = usable == null ? new ArrayList<Finding>() : usable;
         int failed = 0;
         for (int i = 0; i < list.size(); i++) {
             Finding f = list.get(i);
             if (f == null || f.getUrl() == null || LocalSourceStore.isLocal(f.getUrl())) continue;
+            if (f.getVerifiedSiteApis() != null) {
+                verifiedApis.addAll(f.getVerifiedSiteApis());
+            }
             if (progress != null) {
                 progress.onStep("合并源：读取 " + (i + 1) + "/" + list.size() + " " + f.getName());
             }
@@ -69,10 +74,12 @@ final class LocalSourceBuilder {
             return new Outcome(false, "没有读取到任何视频源"
                     + (failed > 0 ? "（" + failed + " 个配置读取失败）" : ""), result);
         }
+        int finalSites = LocalSourceMerger.promoteVerifiedDirectSites(
+                result.config, verifiedApis, DevicePerf.recommendedMergedMaxSpiderSites());
         if (!LocalSourceStore.writeMerged(context, result.config.toString())) {
             return new Outcome(false, "写入本地文件失败", result);
         }
-        String msg = "已合并 " + result.sourceCount + " 个配置、" + result.siteCount + " 个视频源"
+        String msg = "已合并 " + result.sourceCount + " 个配置、" + finalSites + " 个视频源"
                 + (result.duplicateCount > 0 ? "，去掉重复 " + result.duplicateCount + " 个" : "")
                 + (failed > 0 ? "，" + failed + " 个配置读取失败已跳过" : "");
         // 不在这里打日志：手动合并把 msg 弹窗展示，自动合并由调用方带「自动」前缀记录
@@ -92,7 +99,7 @@ final class LocalSourceBuilder {
         if (address.startsWith("assets://")) {
             raw = readAsset(address.substring("assets://".length()));
         } else if (address.startsWith("http")) {
-            FinderResult r = FinderHttp.get(address, null, FinderHttp.DEFAULT_TIMEOUT_SECONDS);
+            FinderResult r = GithubMirrorFetcher.fetchText(address, FinderHttp.DEFAULT_TIMEOUT_SECONDS);
             raw = r.isOk() ? r.getData() : null;
         } else {
             return null;

@@ -64,6 +64,8 @@ public class HawkConfig {
     public static final String UPDATE_CHECK_LINE = "update_check_line";
     /** 上次成功校验下载更新包的线路 host */
     public static final String UPDATE_DOWNLOAD_LINE = "update_download_line";
+    /** 上次成功加速下载 GitHub 配置/JAR 的镜像 host */
+    public static final String GITHUB_ACCEL_HOST = "github_accel_host";
     public static final String M3U8_PURIFY = "m3u8_purify";
     /** 去广告（m3u8 净化）默认开启；用户手动关闭后以 Hawk 存储值为准 */
     public static final boolean DEFAULT_M3U8_PURIFY = true;

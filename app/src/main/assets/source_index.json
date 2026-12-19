@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-11-04",
+  "updated": "2026-12-18",
   "note": "不再随包内置采集源，从 bdnb.cn 索引站、GitHub、GitLab、Gitee 中发现；验证通过后自动合并为本地合并源。只有验证通过的源才写入配置。",
   "local": [],
   "sources": [],
@@ -8,31 +8,38 @@
     "enabled": true,
     "repos": [
       "qist/tvbox@master",
-      "gaotianliuyun/gao@master"
+      "gaotianliuyun/gao@master",
+      "cluntop/tvbox@main",
+      "niubihu1/tvbox@main"
     ],
     "queries": [
-      "tvbox config in:name,description",
       "tvbox 接口 in:name,description",
+      "tvbox config in:name,description",
       "tvbox json in:name,description",
-      "catvod config in:name,description"
+      "tvbox 配置 in:name,description"
     ],
     "maxRepos": 8,
-    "maxFilesPerRepo": 8,
+    "maxFilesPerRepo": 6,
     "guessFilenames": [
       "jsm.json",
+      "tvbox.json",
+      "1.json",
+      "box.json",
       "0821.json",
-      "0825.json",
-      "0827.json",
-      "dianshi.json",
       "config.json",
       "api.json",
-      "tvbox.json",
+      "aa.json",
+      "fun.json",
+      "oktv.json",
       "single.json",
       "main.json",
       "tvbox_config.json",
       "json/config.json",
       "json/jsm.json",
-      "color.json"
+      "dianshi.json",
+      "0825.json",
+      "0827.json",
+      "fan.json"
     ],
     "readmeCandidates": ["README.md", "readme.md", "README.txt"]
   },
@@ -42,22 +49,22 @@
       "name": "bdnb.cn",
       "baseUrl": "https://bdnb.cn",
       "queries": [
-        "tvbox config in:name,description",
         "tvbox 接口 in:name,description",
+        "tvbox config in:name,description",
         "tvbox json in:name,description",
         "影视仓"
       ],
       "maxRepos": 8,
-      "perPage": 12,
-      "timeoutSeconds": 10,
-      "sort": "updated",
+      "perPage": 16,
+      "timeoutSeconds": 8,
+      "sort": "stars",
       "order": "desc"
     }
   ],
   "gitlab": {
     "enabled": true,
     "repos": ["noimank/tvbox@main"],
-    "queries": ["tvbox", "tvbox config"],
+    "queries": ["tvbox config"],
     "maxRepos": 3,
     "maxFilesPerRepo": 5,
     "guessFilenames": ["tvboxmuti.json", "tvbox.json", "config.json", "api.json", "jsm.json"],
@@ -66,15 +73,15 @@
   "gitee": {
     "enabled": true,
     "repos": ["gaoops404/tvbox-config@main"],
-    "queries": ["tvbox", "tvbox config", "电视盒子"],
-    "maxRepos": 3,
+    "queries": ["tvbox config"],
+    "maxRepos": 2,
     "maxFilesPerRepo": 5,
     "guessFilenames": ["tvbox.json", "config.json", "api.json", "jsm.json", "single.json"],
     "readmeCandidates": ["README.md", "readme.md", "README.txt"]
   },
   "probe": {
-    "maxSitesPerConfig": 3,
+    "maxSitesPerConfig": 5,
     "budgetMs": 25000,
-    "requestTimeoutSeconds": 8
+    "requestTimeoutSeconds": 10
   }
 }

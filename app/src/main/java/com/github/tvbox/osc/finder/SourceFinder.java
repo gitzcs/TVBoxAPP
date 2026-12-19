@@ -7,15 +7,20 @@ import com.github.tvbox.osc.util.LOG;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import com.github.tvbox.osc.update.UpdateSources;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,17 +42,27 @@ public final class SourceFinder {
     /** 候选总数上限：验证是要发请求的，不能无限膨胀。 */
     private static final int MAX_CANDIDATES = 40;
 
-    /** 验证并发度。 */
-    private static final int PROBE_THREADS = 3;
+    /** 验证并发度（兼顾速度与低端设备内存/网络承载）。 */
+    private static final int PROBE_THREADS = 4;
 
     /** 单个候选的验证总超时（秒），兜住「探测预算没算到的卡死」。 */
     private static final long PROBE_TIMEOUT_SECONDS = 90L;
 
-    /** GitHub raw 地址的两种写法：raw.githubusercontent.com 与 github.com/.../raw|blob/...。 */
+    /** GitHub raw / web / release 地址识别。 */
     private static final Pattern RAW_GITHUB = Pattern.compile(
             "^https?://raw\\.githubusercontent\\.com/([^/]+)/([^/]+)/([^/]+)/(.+)$");
     private static final Pattern WEB_GITHUB = Pattern.compile(
             "^https?://github\\.com/([^/]+)/([^/]+)/(?:raw|blob)/([^/]+)/(.+)$");
+    private static final Pattern RELEASE_GITHUB = Pattern.compile(
+            "^https?://github\\.com/([^/]+)/([^/]+)/releases/download/(.+)$");
+
+    /** 按实测吞吐与稳定性排列的 GitHub 加速前缀（与 UpdateSources 保持一致）。 */
+    private static final String[] GITHUB_ACCELERATORS = {
+            "https://gh-proxy.org/",
+            "https://gh-proxy.com/",
+            "https://ghfast.top/",
+            "https://ghproxy.net/"
+    };
 
     /** 进度回调。 */
     public interface Listener {
@@ -174,52 +189,204 @@ public final class SourceFinder {
 
     public Report discover(boolean includeGithub, Listener listener) {
         long start = System.currentTimeMillis();
-        List<Candidate> candidates = new ArrayList<>();
-        List<Candidate> githubCandidates = new ArrayList<>();
-        List<Candidate> gitlabCandidates = new ArrayList<>();
-        List<Candidate> giteeCandidates = new ArrayList<>();
+        List<Candidate> builtInCandidates = new ArrayList<>();
         StringBuilder note = new StringBuilder();
+        RoundHealth health = new RoundHealth();
 
         // 通道 1：内置索引（离线可用）
         for (SourceIndex.Entry e : index.allEntries()) {
             boolean local = e.getUrl().startsWith("assets://");
-            add(candidates, new Candidate(e.getName(), e.getUrl(),
+            add(builtInCandidates, new Candidate(e.getName(), e.getUrl(),
                     local ? Finding.ORIGIN_LOCAL : Finding.ORIGIN_BUILTIN, null));
         }
-        stage(listener, "内置索引 " + candidates.size() + " 条");
+        stage(listener, "内置索引 " + builtInCandidates.size() + " 条");
+        List<Finding> findings = probeCandidates(builtInCandidates, 0, builtInCandidates.size(), listener, health);
+        int probedTotal = builtInCandidates.size();
 
-        // 先验证随包内置源，让首次启动尽快拿到可用配置；在线搜索随后继续。
-        int builtInTotal = candidates.size();
-        List<Finding> findings = probeCandidates(candidates, 0, builtInTotal, listener);
-
-        // 通道 2：GitHub 在线发现（可失败）
-        if (includeGithub && index.github().isEnabled()) {
-            collectGithub(githubCandidates, note, listener);
-        }
-        if (includeGithub && index.gitlab().isEnabled()) {
-            collectCodeHost(CodeHostScanner.Platform.GITLAB, index.gitlab(),
-                    gitlabCandidates, note, listener);
-        }
-        if (includeGithub && index.gitee().isEnabled()) {
-            collectCodeHost(CodeHostScanner.Platform.GITEE, index.gitee(),
-                    giteeCandidates, note, listener);
-        } else if (!includeGithub) {
+        if (!includeGithub) {
             note.append("已跳过 GitHub/索引站/GitLab/Gitee 在线发现（仅用内置索引）");
+        } else {
+            // 通道 2：种子仓库扫描与在线发现（索引站/GitHub/GitLab/Gitee）并发启动；
+            // 种子先出结果就立刻投入验证，让首次安装十几秒内拿到可用源；
+            // 扫描线程池在进入在线候选验证前统一 shutdownNow，避免结束后残留后台请求拖累低端机。
+            final List<Candidate> seedCandidates = Collections.synchronizedList(new ArrayList<Candidate>());
+            final List<Candidate> githubOnline = Collections.synchronizedList(new ArrayList<Candidate>());
+            final List<Candidate> gitlabCandidates = Collections.synchronizedList(new ArrayList<Candidate>());
+            final List<Candidate> giteeCandidates = Collections.synchronizedList(new ArrayList<Candidate>());
+            final List<String> scanNotes = Collections.synchronizedList(new ArrayList<String>());
+            final Set<String> seedRepoNames = new LinkedHashSet<>();
+            if (index.github().isEnabled()) {
+                for (String spec : index.github().getRepos()) {
+                    RepoScanner.Repo seed = RepoScanner.parseSeed(spec);
+                    if (seed != null) {
+                        seedRepoNames.add(seed.fullName());
+                    }
+                }
+            }
+            final Set<String> seenOnlineSeedRepos = new LinkedHashSet<>(seedRepoNames);
+
+            ExecutorService scanPool = Executors.newFixedThreadPool(4, new ThreadFactory() {
+                private int seq;
+
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "tvbox-finder-scan-" + (++seq));
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+            try {
+                Future<?> seedFuture = null;
+                if (index.github().isEnabled()) {
+                    seedFuture = scanPool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            StringBuilder localNote = new StringBuilder();
+                            collectGithubSeeds(seedCandidates, new LinkedHashSet<String>(), localNote, listener);
+                            if (localNote.length() > 0) {
+                                scanNotes.add(localNote.toString());
+                            }
+                        }
+                    });
+                }
+                List<Future<?>> onlineFutures = new ArrayList<>();
+                if (index.github().isEnabled()) {
+                    onlineFutures.add(scanPool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            StringBuilder localNote = new StringBuilder();
+                            collectGithubOnline(githubOnline, seenOnlineSeedRepos, localNote, listener);
+                            if (localNote.length() > 0) {
+                                scanNotes.add(localNote.toString());
+                            }
+                        }
+                    }));
+                }
+                if (index.gitlab().isEnabled()) {
+                    onlineFutures.add(scanPool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            StringBuilder localNote = new StringBuilder();
+                            collectCodeHost(CodeHostScanner.Platform.GITLAB, index.gitlab(),
+                                    gitlabCandidates, localNote, listener);
+                            if (localNote.length() > 0) {
+                                scanNotes.add(localNote.toString());
+                            }
+                        }
+                    }));
+                }
+                if (index.gitee().isEnabled()) {
+                    onlineFutures.add(scanPool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            StringBuilder localNote = new StringBuilder();
+                            collectCodeHost(CodeHostScanner.Platform.GITEE, index.gitee(),
+                                    giteeCandidates, localNote, listener);
+                            if (localNote.length() > 0) {
+                                scanNotes.add(localNote.toString());
+                            }
+                        }
+                    }));
+                }
+
+                long onlineStart = System.currentTimeMillis();
+                if (seedFuture != null) {
+                    try {
+                        seedFuture.get(12L, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        seedFuture.cancel(true);
+                    }
+                }
+
+                List<Candidate> seedBatch;
+                synchronized (seedCandidates) {
+                    seedBatch = seedCandidates.size() > 18
+                            ? new ArrayList<>(seedCandidates.subList(0, 18))
+                            : new ArrayList<>(seedCandidates);
+                }
+                if (!seedBatch.isEmpty()) {
+                    stage(listener, "优先验证种子仓库 " + seedBatch.size() + " 个候选源");
+                    findings.addAll(probeCandidates(seedBatch, probedTotal,
+                            probedTotal + seedBatch.size(), listener, health));
+                    probedTotal += seedBatch.size();
+                }
+
+                long remainingMs = Math.max(2000L, 32000L - (System.currentTimeMillis() - onlineStart));
+                long deadline = System.currentTimeMillis() + remainingMs;
+                for (Future<?> f : onlineFutures) {
+                    long wait = deadline - System.currentTimeMillis();
+                    if (wait <= 0L) {
+                        f.cancel(true);
+                        continue;
+                    }
+                    try {
+                        f.get(wait, TimeUnit.MILLISECONDS);
+                    } catch (Exception e) {
+                        f.cancel(true);
+                    }
+                }
+            } finally {
+                // 所有仓库扫描已收口或超时，立即中断残留扫描线程，避免发现结束后继续耗电/占网
+                scanPool.shutdownNow();
+            }
+
+            for (String n : scanNotes) {
+                if (n != null && !n.isEmpty()) {
+                    appendNote(note, n);
+                }
+            }
+
+            List<Candidate> extraCandidates = new ArrayList<>();
+            List<Candidate> ghSnap;
+            List<Candidate> glSnap;
+            List<Candidate> geSnap;
+            synchronized (githubOnline) {
+                ghSnap = new ArrayList<>(githubOnline);
+            }
+            synchronized (gitlabCandidates) {
+                glSnap = new ArrayList<>(gitlabCandidates);
+            }
+            synchronized (giteeCandidates) {
+                geSnap = new ArrayList<>(giteeCandidates);
+            }
+            LOG.i("[找源] 在线扫描汇总：GitHub=" + ghSnap.size()
+                    + "，GitLab=" + glSnap.size() + "，Gitee=" + geSnap.size());
+            mergePlatformCandidates(extraCandidates, ghSnap, glSnap, geSnap);
+            // 过滤掉已在种子阶段验证过的重复 URL
+            Set<String> alreadyProbed = new LinkedHashSet<>();
+            for (Finding f : findings) {
+                if (f != null && f.getUrl() != null) {
+                    alreadyProbed.add(f.getUrl());
+                }
+            }
+            List<Candidate> dedupedExtra = new ArrayList<>();
+            for (Candidate c : extraCandidates) {
+                if (!alreadyProbed.contains(c.url)
+                        && dedupedExtra.size() + probedTotal < MAX_CANDIDATES + 16) {
+                    dedupedExtra.add(c);
+                    alreadyProbed.add(c.url);
+                }
+            }
+            int maxExtra = Math.max(0, MAX_CANDIDATES - probedTotal);
+            if (dedupedExtra.size() > maxExtra) {
+                dedupedExtra = new ArrayList<>(dedupedExtra.subList(0, maxExtra));
+            }
+            if (!dedupedExtra.isEmpty()) {
+                findings.addAll(probeCandidates(dedupedExtra, probedTotal,
+                        probedTotal + dedupedExtra.size(), listener, health));
+                probedTotal += dedupedExtra.size();
+            }
         }
-        List<Candidate> onlineCandidates = new ArrayList<>();
-        mergePlatformCandidates(onlineCandidates, githubCandidates, gitlabCandidates, giteeCandidates);
-        int total = builtInTotal + onlineCandidates.size();
-        findings.addAll(probeCandidates(onlineCandidates, builtInTotal, total, listener));
 
         long cost = System.currentTimeMillis() - start;
-        Report report = new Report(findings, total, cost,
+        Report report = new Report(findings, probedTotal, cost,
                 note.length() == 0 ? null : note.toString());
         LOG.i("自动找源完成：" + report.summary().replace('\n', ' '));
         return report;
     }
 
     private List<Finding> probeCandidates(List<Candidate> candidates, int offset,
-                                          int total, Listener listener) {
+                                          int total, Listener listener, final RoundHealth health) {
         if (candidates.isEmpty()) return new ArrayList<>();
         stage(listener, "开始验证 " + candidates.size() + " 个候选源");
         List<Future<Finding>> futures = new ArrayList<>(candidates.size());
@@ -227,7 +394,7 @@ public final class SourceFinder {
             futures.add(pool().submit(new Callable<Finding>() {
                 @Override
                 public Finding call() {
-                    return probeCandidate(c);
+                    return probeCandidate(c, health);
                 }
             }));
         }
@@ -266,58 +433,158 @@ public final class SourceFinder {
         return probe.probe(name == null ? url : name, url.trim(), origin, null);
     }
 
-    /**
-     * 验证一个候选：主地址失败时再试镜像。
-     *
-     * <p>{@code raw.githubusercontent.com} 在部分网络环境下会被阻断，
-     * 而 jsDelivr / gitmirror 往往还能拿到同一份文件。
-     * 镜像只在主地址失败后才请求，所以正常情况下不会增加额外耗时；
-     * 命中镜像时保存的地址就是镜像地址（下次冷启动可以直连）。
-     *
-     * <p>但「失败」要分类：404 说明这个文件<b>本来就不存在</b>（猜文件名猜错是常态），
-     * 而所有镜像服务的是同一份仓库文件，换过去必然也是 404——实测 jsDelivr 还会
-     * 吃满 15s 超时。所以这种情况直接跳过镜像，省下的是几十次无效长等待。
-     */
-    private Finding probeCandidate(Candidate c) {
-        Finding primary = probe.probe(c.name, c.url, c.origin, c.originDetail);
-        if (primary.isUsable()) {
-            return primary;
+    /** 单轮扫描的镜像健康度：对失效镜像和直连不可达的 GitHub 做快速熔断，避免反复超时空等。 */
+    private static final class RoundHealth {
+        private static final int MIRROR_DEAD_THRESHOLD = 2;
+        private static final int RAW_FAIL_THRESHOLD = 2;
+
+        private final Map<String, AtomicInteger> mirrorFailures = new ConcurrentHashMap<>();
+        private final AtomicInteger rawFailures = new AtomicInteger();
+
+        boolean isMirrorDead(String host) {
+            if (host == null || host.isEmpty()) return false;
+            AtomicInteger count = mirrorFailures.get(host);
+            return count != null && count.get() >= MIRROR_DEAD_THRESHOLD;
         }
-        if (primary.isNotFound()) {
-            return primary;
-        }
-        for (String mirror : mirrorsFor(c.url)) {
-            Finding mirrored = probe.probe(c.name + "（镜像）", mirror, c.origin, c.originDetail);
-            if (mirrored.isUsable()) {
-                mirrored.setMessage("主地址不可用，已改用镜像：" + mirror);
-                LOG.i("主地址不可用，镜像可用：" + mirror);
-                return mirrored;
+
+        void markMirrorFailure(String host) {
+            if (host == null || host.isEmpty()) return;
+            AtomicInteger count = mirrorFailures.get(host);
+            if (count == null) {
+                AtomicInteger created = new AtomicInteger();
+                AtomicInteger prev = mirrorFailures.putIfAbsent(host, created);
+                count = prev != null ? prev : created;
             }
-            if (mirrored.isNotFound()) {
-                // 镜像也确认文件不存在，剩下的镜像不用再试
-                break;
+            count.incrementAndGet();
+        }
+
+        void markMirrorSuccess(String host) {
+            if (host == null || host.isEmpty()) return;
+            mirrorFailures.remove(host);
+        }
+
+        boolean preferMirrorsFirst() {
+            return rawFailures.get() >= RAW_FAIL_THRESHOLD;
+        }
+
+        void markRawResult(boolean ok) {
+            if (ok) {
+                rawFailures.set(0);
+            } else {
+                rawFailures.incrementAndGet();
             }
         }
-        return primary;
     }
 
-    /** GitHub raw 地址的镜像候选；不是 GitHub 地址时返回空列表。 */
+    /**
+     * 验证一个候选：主地址下载失败时再试 GitHub 加速镜像。
+     *
+     * <p>两类不重试镜像的快捷路径：
+     * <ul>
+     *     <li>HTTP 404/410：文件本来就不存在，换所有镜像都一样 404</li>
+     *     <li>{@code configFetched == true}：配置已成功下载并解析（只是无采集站或站点已失效），
+     *         换镜像拿到的是同一份配置，不再浪费双倍探测时间</li>
+     * </ul>
+     */
+    private Finding probeCandidate(Candidate c, RoundHealth health) {
+        String primaryHost = UpdateSources.host(c.url);
+        boolean directGithub = UpdateSources.isDirectGitHub(c.url);
+        boolean tryMirrorFirst = directGithub && health != null && health.preferMirrorsFirst();
+        if (tryMirrorFirst) {
+            Finding mirrored = tryMirrors(c, health);
+            if (mirrored != null) {
+                return mirrored;
+            }
+        }
+
+        Finding primary = probe.probe(c.name, c.url, c.origin, c.originDetail);
+        if (directGithub && health != null) {
+            health.markRawResult(primary.isUsable() || primary.isNotFound() || primary.isConfigFetched());
+        }
+        if (primary.isUsable()) {
+            if (health != null && !primaryHost.isEmpty()) {
+                health.markMirrorSuccess(primaryHost);
+            }
+            return primary;
+        }
+        if (primary.isNotFound() || primary.isConfigFetched()) {
+            return primary;
+        }
+        if (tryMirrorFirst) {
+            return primary;
+        }
+        Finding mirrored = tryMirrors(c, health);
+        return mirrored != null ? mirrored : primary;
+    }
+
+    private Finding tryMirrors(Candidate c, RoundHealth health) {
+        for (String mirror : mirrorsFor(c.url)) {
+            String host = UpdateSources.host(mirror);
+            if (health != null && health.isMirrorDead(host)) {
+                continue;
+            }
+            Finding mirrored = probe.probe(c.name + "（镜像）", mirror, c.origin, c.originDetail);
+            if (mirrored.isUsable()) {
+                if (health != null) {
+                    health.markMirrorSuccess(host);
+                }
+                mirrored.setMessage("主地址不可用，已改用加速镜像：" + mirror);
+                LOG.i("主地址不可用，加速镜像可用：" + mirror);
+                return mirrored;
+            }
+            if (mirrored.isNotFound() || mirrored.isConfigFetched()) {
+                if (health != null) {
+                    health.markMirrorSuccess(host);
+                }
+                // 镜像已明确确认文件不存在或配置内容无效，其余镜像不必重复验证
+                return mirrored;
+            }
+            if (health != null) {
+                health.markMirrorFailure(host);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * GitHub 地址的加速镜像候选；不是 GitHub 地址时返回空列表。
+     *
+     * <p>按实测速率排列：{@code gh-proxy.org} → {@code gh-proxy.com} → {@code cdn.jsdelivr.net}
+     * → {@code ghfast.top} → {@code ghproxy.net}。配置探测与 JAR 下载共用此列表。
+     */
     public static List<String> mirrorsFor(String url) {
         List<String> out = new ArrayList<>();
         if (url == null || url.trim().isEmpty()) {
             return out;
         }
-        Matcher raw = RAW_GITHUB.matcher(url.trim());
+        String trimmed = url.trim();
+        Matcher raw = RAW_GITHUB.matcher(trimmed);
         if (!raw.matches()) {
-            raw = WEB_GITHUB.matcher(url.trim());
+            raw = WEB_GITHUB.matcher(trimmed);
         }
         if (raw.matches()) {
             String user = raw.group(1);
             String repo = raw.group(2);
             String branch = raw.group(3);
             String path = raw.group(4);
-            addMirror(out, "https://cdn.jsdelivr.net/gh/" + user + "/" + repo + "@" + branch + "/" + path);
-            addMirror(out, "https://raw.gitmirror.com/" + user + "/" + repo + "/" + branch + "/" + path);
+            String canonicalRaw = "https://raw.githubusercontent.com/"
+                    + user + "/" + repo + "/" + branch + "/" + path;
+            addMirror(out, "https://gh-proxy.org/" + canonicalRaw);
+            addMirror(out, "https://gh-proxy.com/" + canonicalRaw);
+            if (!path.contains(";md5;")) {
+                addMirror(out, "https://cdn.jsdelivr.net/gh/" + user + "/" + repo + "@" + branch + "/" + path);
+            }
+            addMirror(out, "https://ghfast.top/" + canonicalRaw);
+            addMirror(out, "https://ghproxy.net/" + canonicalRaw);
+            return out;
+        }
+        Matcher release = RELEASE_GITHUB.matcher(trimmed);
+        if (release.matches()) {
+            String canonical = "https://github.com/" + release.group(1) + "/"
+                    + release.group(2) + "/releases/download/" + release.group(3);
+            for (String prefix : GITHUB_ACCELERATORS) {
+                addMirror(out, prefix + canonical);
+            }
         }
         return out;
     }
@@ -328,27 +595,28 @@ public final class SourceFinder {
         }
     }
 
-    private void collectGithub(List<Candidate> candidates, StringBuilder note, Listener listener) {
+    private void collectGithubSeeds(List<Candidate> candidates, Set<String> seenRepos,
+                                    StringBuilder note, Listener listener) {
         SourceIndex.Github gh = index.github();
-        List<RepoScanner.Repo> repos = new ArrayList<>();
-        Set<String> seenRepos = new LinkedHashSet<>();
-        int maxRepos = gh.getMaxRepos();
-
-        // 通道 A：种子仓库。不依赖 Search API，所以搜索被限流时这条通道照样有效。
+        List<RepoScanner.Repo> seeds = new ArrayList<>();
         for (String spec : gh.getRepos()) {
-            if (repos.size() >= maxRepos) {
-                break;
-            }
             RepoScanner.Repo seed = RepoScanner.parseSeed(spec);
             if (seed == null) {
                 appendNote(note, "种子仓库写法不合法，已跳过：" + spec);
                 continue;
             }
             if (seenRepos.add(seed.fullName())) {
-                repos.add(seed);
+                seeds.add(seed);
             }
         }
-        int seedCount = repos.size();
+        scanGithubRepos(seeds, gh, candidates, note, listener);
+    }
+
+    private void collectGithubOnline(List<Candidate> candidates, Set<String> seenRepos,
+                                     StringBuilder note, Listener listener) {
+        SourceIndex.Github gh = index.github();
+        List<RepoScanner.Repo> repos = new ArrayList<>();
+        int maxRepos = gh.getMaxRepos();
 
         // 通道 B：第三方索引站优先，GitHub Search API 兜底。
         // 国内网络下 api.github.com 经常超时或 403，索引站能稳定返回同样的仓库元数据。
@@ -405,7 +673,7 @@ public final class SourceFinder {
             // 索引站填不满时再访问 GitHub Search，避免每次都在坏网络上先等 15 秒。
             int tried = 0;
             for (String q : gh.getQueries()) {
-                if (tried >= 3 || repos.size() >= maxRepos) {
+                if (tried >= 2 || repos.size() >= maxRepos) {
                     break;
                 }
                 tried++;
@@ -413,9 +681,9 @@ public final class SourceFinder {
                 List<RepoScanner.Repo> found = RepoScanner.searchRepos(q, maxRepos);
                 if (found.isEmpty()) {
                     appendNote(note, "GitHub 搜索无结果或被限流"
-                            + (repos.size() > seedCount
+                            + (repos.size() > 0
                             ? "，继续使用索引站和种子仓库结果"
-                            : seedCount > 0 ? "，本次只扫种子仓库" : "，已降级为仅用内置索引"));
+                            : seenRepos.size() > 0 ? "，本次只扫种子仓库" : "，已降级为仅用内置索引"));
                     break;
                 }
                 for (RepoScanner.Repo r : found) {
@@ -432,9 +700,16 @@ public final class SourceFinder {
         if (repos.size() > maxRepos) {
             repos = new ArrayList<>(repos.subList(0, maxRepos));
         }
+        scanGithubRepos(repos, gh, candidates, note, listener);
+    }
 
+    private void scanGithubRepos(List<RepoScanner.Repo> repos, SourceIndex.Github gh,
+                                 List<Candidate> candidates, StringBuilder note, Listener listener) {
         RepoScanner scanner = new RepoScanner(gh);
         for (RepoScanner.Repo repo : repos) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
             String branch = repo.branch();
             if (branch == null || branch.trim().isEmpty()) {
                 branch = RepoScanner.detectBranch(repo.fullName());
@@ -471,15 +746,22 @@ public final class SourceFinder {
 
         CodeHostScanner scanner = new CodeHostScanner(platform, cfg);
         for (String query : cfg.getQueries()) {
-            if (repos.size() >= maxRepos) break;
+            if (Thread.currentThread().isInterrupted() || repos.size() >= maxRepos) break;
             stage(listener, "搜索 " + platform.label() + "：" + query);
-            for (CodeHostScanner.Repo repo : scanner.searchRepos(query, maxRepos - repos.size())) {
+            List<CodeHostScanner.Repo> found = scanner.searchRepos(query, maxRepos - repos.size());
+            if (found == null) {
+                // 某平台搜索 API 一旦失败/需鉴权，立即跳过剩余查询，避免空等 30 秒
+                appendNote(note, platform.label() + " 搜索不可用，已跳过剩余关键词");
+                break;
+            }
+            for (CodeHostScanner.Repo repo : found) {
                 if (repos.size() >= maxRepos) break;
                 if (seen.add(repo.fullName())) repos.add(repo);
             }
         }
 
         for (CodeHostScanner.Repo repo : repos) {
+            if (Thread.currentThread().isInterrupted()) break;
             stage(listener, "扫描 " + platform.label() + " 仓库：" + repo.fullName());
             CodeHostScanner.Scan scan = scanner.scan(repo.fullName(), repo.branch());
             for (String url : scan.urls()) {

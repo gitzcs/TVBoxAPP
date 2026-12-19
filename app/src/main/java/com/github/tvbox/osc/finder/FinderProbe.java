@@ -41,10 +41,12 @@ public final class FinderProbe {
 
     private final int maxSites;
     private final long budgetMs;
+    private final int requestTimeoutSeconds;
 
     public FinderProbe(SourceIndex.Probe cfg) {
         this.maxSites = cfg == null ? 3 : cfg.getMaxSitesPerConfig();
         this.budgetMs = cfg == null ? 25000L : cfg.getBudgetMs();
+        this.requestTimeoutSeconds = cfg == null ? 10 : cfg.getRequestTimeoutSeconds();
     }
 
     /** 验证一个候选。 */
@@ -62,6 +64,10 @@ public final class FinderProbe {
                 return finish(finding, start);
             }
             String raw = fetched.getData();
+            if (raw != null && !raw.trim().isEmpty()) {
+                // 已成功拿到 HTTP 200 正文，后续即便解析失败也不必再切镜像重下同一份内容
+                finding.setConfigFetched(true);
+            }
             ConfigSniffer.Sniffed sniffed = ConfigSniffer.parse(raw, null);
             if (sniffed == null) {
                 finding.setUsable(false);
@@ -218,8 +224,10 @@ public final class FinderProbe {
         int verified = 0;
         int categories = -1;
         int items = -1;
+        int playAttempts = 0;
         boolean playable = false;
         List<String> okNames = new ArrayList<>();
+        List<String> okApis = new ArrayList<>();
         StringBuilder failed = new StringBuilder();
 
         int limit = Math.min(maxSites, sites.size());
@@ -236,18 +244,27 @@ public final class FinderProbe {
             }
             verified++;
             okNames.add(site.getName());
+            if (site.getApi() != null && !site.getApi().isEmpty()) {
+                okApis.add(site.getApi());
+            }
             if (categories < 0) {
                 categories = classes.size();
             }
-            // 只对第一个站深挖「能不能播」，控制代价
-            if (!playable && items < 0) {
+            // 最多深挖前 2 个可用站判断能否播放，兼顾速度与容错（避免第 1 个站详情慢导致误判）
+            if (!playable && playAttempts < 2) {
+                playAttempts++;
                 PlayProbe probe = probePlayable(site, classes.get(0));
-                items = probe.items;
-                playable = probe.playable;
+                if (probe.items > items) {
+                    items = probe.items;
+                }
+                if (probe.playable) {
+                    playable = true;
+                }
             }
         }
 
         finding.setVerifiedSites(verified);
+        finding.setVerifiedSiteApis(okApis);
         finding.setCategoryCount(categories);
         finding.setItemCount(items);
         finding.setPlayable(playable);
@@ -279,16 +296,35 @@ public final class FinderProbe {
      * 就是裸 GET 站点 api（不带参数），返回分类信息。
      */
     private List<MovieSort.SortData> fetchCategories(SourceBean site) {
-        FinderResult result = FinderHttp.get(site.getApi(), null, FinderHttp.PROBE_TIMEOUT_SECONDS);
+        FinderResult result = FinderHttp.get(site.getApi(), null, requestTimeoutSeconds);
         if (!result.isOk()) {
             return null;
         }
+        List<MovieSort.SortData> parsed = parseCategories(site.getType(), result.getData());
+        if (parsed != null && !parsed.isEmpty()) {
+            return parsed;
+        }
+        // 部分 MacCMS JSON 采集站裸 GET 不返回分类，补试一次 ?ac=list
+        if (site.getType() == 1 && site.getApi() != null && !site.getApi().contains("ac=")) {
+            String sep = site.getApi().contains("?") ? "&" : "?";
+            FinderResult retry = FinderHttp.get(site.getApi() + sep + "ac=list", null, requestTimeoutSeconds);
+            if (retry.isOk()) {
+                parsed = parseCategories(1, retry.getData());
+                if (parsed != null && !parsed.isEmpty()) {
+                    return parsed;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<MovieSort.SortData> parseCategories(int type, String body) {
         try {
             AbsSortXml sort;
-            if (site.getType() == 0) {
-                sort = parseXml(result.getData());
+            if (type == 0) {
+                sort = parseXml(body);
             } else {
-                sort = parseJson(result.getData());
+                sort = parseJson(body);
             }
             if (sort == null || sort.classes == null || sort.classes.sortList == null) {
                 return null;
@@ -300,34 +336,136 @@ public final class FinderProbe {
     }
 
     /**
-     * 取分类第一条 → 详情 → 看有没有播放地址。
+     * 取分类第一页影片列表 → 提取真实影片 vod_id → 详情 → 看有没有播放地址。
      *
-     * <p>请求方式与 A 的 {@code SourceViewModel.getDetail()} 一致：
-     * type 0/1 用 {@code ?ac=videolist|detail&ids={id}}。
+     * <p>之前误把分类 id 传给 {@code ids=}，导致很多正常站点查不到影片而被误判为不可播放。
+     * 改为与 {@code SourceViewModel} 一致的两步探测；若列表接口本身已带播放地址则直接判定可播。
      */
     private PlayProbe probePlayable(SourceBean site, MovieSort.SortData category) {
         if (category == null || category.id == null || category.id.trim().isEmpty()) {
             return new PlayProbe(0, false);
         }
         try {
-            StringBuilder sb = new StringBuilder(site.getApi());
-            sb.append(site.getApi().contains("?") ? "&" : "?");
-            sb.append("ac=").append(site.getType() == 0 ? "videolist" : "detail");
-            sb.append("&ids=").append(java.net.URLEncoder.encode(category.id, "UTF-8"));
-            FinderResult result = FinderHttp.get(sb.toString(), null, FinderHttp.PROBE_TIMEOUT_SECONDS);
-            if (!result.isOk()) {
+            String ac = site.getType() == 0 ? "videolist" : "detail";
+            String encCat = java.net.URLEncoder.encode(category.id, "UTF-8");
+            String listUrl = buildCmsActionUrl(site.getApi(), ac, "t=" + encCat, "pg=1");
+            if (listUrl == null) {
                 return new PlayProbe(0, false);
             }
-            String body = result.getData();
-            if (body == null || body.trim().isEmpty()) {
+            FinderResult listResult = FinderHttp.get(listUrl, null, requestTimeoutSeconds);
+            if (!listResult.isOk()) {
                 return new PlayProbe(0, false);
             }
-            // 详情返回里有没有可播放地址：粗判 vod_play_url / "play_url" / url 字段
-            boolean playable = looksPlayable(body);
+            String listBody = listResult.getData();
+            if (listBody == null || listBody.trim().isEmpty()) {
+                return new PlayProbe(0, false);
+            }
+            if (looksPlayable(listBody)) {
+                return new PlayProbe(1, true);
+            }
+            String vodId = extractFirstVodId(listBody);
+            if (vodId == null || vodId.isEmpty()) {
+                return new PlayProbe(0, false);
+            }
+            String detailUrl = buildCmsActionUrl(site.getApi(), ac,
+                    "ids=" + java.net.URLEncoder.encode(vodId, "UTF-8"));
+            if (detailUrl == null) {
+                return new PlayProbe(1, false);
+            }
+            FinderResult detailResult = FinderHttp.get(detailUrl, null, requestTimeoutSeconds);
+            if (!detailResult.isOk()) {
+                return new PlayProbe(1, false);
+            }
+            String detailBody = detailResult.getData();
+            boolean playable = detailBody != null && looksPlayable(detailBody);
             return new PlayProbe(1, playable);
         } catch (Throwable th) {
             return new PlayProbe(0, false);
         }
+    }
+
+    /**
+     * 构造 MacCMS 采集站动作 URL，替换或移除已有的 {@code ac=...} 参数，避免出现
+     * {@code ?ac=list&ac=detail} 导致服务端按第一个 {@code ac=list} 返回无播放地址的列表。
+     */
+    static String buildCmsActionUrl(String api, String action, String... extraParams) {
+        if (api == null || api.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = api.trim();
+        int q = trimmed.indexOf('?');
+        String base = q >= 0 ? trimmed.substring(0, q) : trimmed;
+        StringBuilder kept = new StringBuilder();
+        if (q >= 0 && q + 1 < trimmed.length()) {
+            String query = trimmed.substring(q + 1);
+            int hashIdx = query.indexOf('#');
+            if (hashIdx >= 0) {
+                query = query.substring(0, hashIdx);
+            }
+            for (String part : query.split("&")) {
+                if (part.isEmpty()) {
+                    continue;
+                }
+                int eq = part.indexOf('=');
+                String key = (eq >= 0 ? part.substring(0, eq) : part).trim();
+                if ("ac".equalsIgnoreCase(key)) {
+                    continue;
+                }
+                if (kept.length() > 0) {
+                    kept.append('&');
+                }
+                kept.append(part);
+            }
+        }
+        StringBuilder out = new StringBuilder(base).append('?');
+        if (kept.length() > 0) {
+            out.append(kept).append('&');
+        }
+        out.append("ac=").append(action);
+        if (extraParams != null) {
+            for (String param : extraParams) {
+                if (param != null && !param.isEmpty()) {
+                    out.append('&').append(param);
+                }
+            }
+        }
+        return out.toString();
+    }
+
+    /** 从 JSON 或 XML 列表响应中提取第一部影片的 vod_id。 */
+    static String extractFirstVodId(String body) {
+        if (body == null || body.isEmpty()) {
+            return "";
+        }
+        String trimmed = body.trim();
+        if (trimmed.startsWith("{")) {
+            try {
+                com.google.gson.JsonElement root = JsonParser.parseString(trimmed);
+                if (root.isJsonObject()) {
+                    com.google.gson.JsonObject obj = root.getAsJsonObject();
+                    if (obj.has("list") && obj.get("list").isJsonArray()) {
+                        com.google.gson.JsonArray list = obj.getAsJsonArray("list");
+                        for (com.google.gson.JsonElement el : list) {
+                            if (!el.isJsonObject()) continue;
+                            com.google.gson.JsonObject item = el.getAsJsonObject();
+                            if (item.has("vod_id") && !item.get("vod_id").isJsonNull()) {
+                                String id = item.get("vod_id").getAsString().trim();
+                                if (!id.isEmpty()) return id;
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        // XML: <video><id>12345</id>...
+        java.util.regex.Matcher xml = java.util.regex.Pattern
+                .compile("<video>[\\s\\S]*?<id>\\s*([^<\\s]+)\\s*</id>", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(trimmed);
+        if (xml.find()) {
+            return xml.group(1).trim();
+        }
+        return "";
     }
 
     /**
@@ -414,7 +552,7 @@ public final class FinderProbe {
             String text = readAsset(s.substring("assets://".length()));
             return text == null ? FinderResult.fail("读取内置配置失败") : FinderResult.ok(text);
         }
-        return FinderHttp.get(s, null, FinderHttp.DEFAULT_TIMEOUT_SECONDS);
+        return FinderHttp.get(s, null, Math.max(FinderHttp.DEFAULT_TIMEOUT_SECONDS, requestTimeoutSeconds));
     }
 
     /** 读 assets 里的文本文件。 */

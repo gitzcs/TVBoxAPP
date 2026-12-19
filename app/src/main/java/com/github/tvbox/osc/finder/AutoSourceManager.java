@@ -7,7 +7,9 @@ import android.os.Looper;
 import com.github.tvbox.osc.bean.ConfigBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.util.ConfigManager;
+import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
+import com.orhanobut.hawk.Hawk;
 
 import org.greenrobot.eventbus.EventBus;
 
@@ -234,12 +236,14 @@ public final class AutoSourceManager {
         LOG.i("下次自动找源：" + (delay <= 0 ? "立即" : (delay / 1000) + "s 后"));
         scheduleRefresh(delay);
         // 立刻要联网刷新时不必抢跑（刷新成功后本来就会合并）；只有还要等很久、
-        // 而合并源又不存在时，才先用缓存里的可用源生成一份
+        // 而合并源又不存在时，才先用缓存里的可用源生成一份；不强行切走用户已选的其它配置
         if (delay > 0 && !cached.isEmpty() && !hasMergedSource()) {
+            final boolean shouldPromote = !ConfigManager.hasAvailableConfig()
+                    || LocalSourceStore.MERGED_URL.equals(Hawk.get(HawkConfig.API_URL, ""));
             scheduler.execute(new Runnable() {
                 @Override
                 public void run() {
-                    autoMergeToLocal();
+                    autoMergeToLocal(shouldPromote);
                 }
             });
         }
@@ -447,6 +451,10 @@ public final class AutoSourceManager {
      * 新内容在下次加载配置时生效。只能在调度线程上调用（和找源、手动合并串行）。
      */
     private void autoMergeToLocal() {
+        autoMergeToLocal(true);
+    }
+
+    private void autoMergeToLocal(boolean promoteHome) {
         if (cache.usable().isEmpty()) {
             return;
         }
@@ -457,7 +465,9 @@ public final class AutoSourceManager {
             return;
         }
         ConfigBean bean = ensureMergedConfig();
-        promoteMergedConfig(bean);
+        if (promoteHome) {
+            promoteMergedConfig(bean);
+        }
         LOG.i("自动合并完成：" + outcome.message);
     }
 
@@ -704,7 +714,12 @@ public final class AutoSourceManager {
             return;
         }
 
+        boolean hadAvailableConfig = ConfigManager.hasAvailableConfig();
         String oldHomeId = ConfigManager.getHomeConfigId();
+        ConfigBean oldHome = ConfigManager.getHomeConfig();
+        boolean oldHomeWasUsableAuto = oldHome != null && oldHome.enabled
+                && oldHome.apiUrl != null && usableUrls.contains(oldHome.apiUrl.trim());
+
         ConfigBean applied = selectConfigToApply(configs, orderedUsable, oldHomeId);
         if (applied == null) {
             return;
@@ -718,7 +733,10 @@ public final class AutoSourceManager {
 
         LOG.i("自动找源已同步配置：可用 " + orderedUsable.size()
                 + " 个，当前配置 " + applied.displayName());
-        if (homeChanged) {
+        // 仅在首次从无配置变为有配置、或原主页源已失效被替换时刷新首页；
+        // 避免一轮找源中途每发现一个新源就反复重启首页（整轮结束后会统一合并为本地合并源）
+        boolean shouldRefreshHome = homeChanged && (!hadAvailableConfig || (oldHome != null && !oldHomeWasUsableAuto));
+        if (shouldRefreshHome) {
             EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_SOURCE_CHANGE));
         }
     }
