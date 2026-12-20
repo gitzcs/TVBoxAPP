@@ -20,7 +20,10 @@ function push() {
 
 function vipPlay() {
     const val = ($('#vip_play_url').val() || '').trim();
-    if (!val) return;
+    if (!val) {
+        alert('请先输入或粘贴视频的网页链接（非片名）');
+        return;
+    }
     doAction('vipPlay', { url: val });
 }
 

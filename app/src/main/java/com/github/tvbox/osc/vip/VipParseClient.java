@@ -225,7 +225,7 @@ public final class VipParseClient {
     public ParseResult resolve(String rawInput, String preferredLineKey, String customParseUrl) {
         String pageUrl = VipUrlParser.extractUrl(rawInput);
         if (pageUrl.isEmpty()) {
-            return ParseResult.error("未识别到有效的 http/https 视频链接");
+            return ParseResult.error("未识别到有效的视频网页链接（需以 http/https 开头，非片名）");
         }
         String platform = VipPlatform.matchPlatformName(pageUrl);
         if (VipUrlParser.isDirectStreamUrl(pageUrl)) {

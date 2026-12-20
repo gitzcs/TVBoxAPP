@@ -228,7 +228,7 @@ public class VipParseActivity extends BaseActivity {
             public void onClick(View v) {
                 FastClickCheckUtil.check(v);
                 etUrl.setText("");
-                tvStatus.setText("已清空输入");
+                tvStatus.setText(DEFAULT_STATUS_HINT);
             }
         });
         tvPlay.setOnClickListener(new View.OnClickListener() {
@@ -441,10 +441,17 @@ public class VipParseActivity extends BaseActivity {
         }
     }
 
+    private static final String DEFAULT_STATUS_HINT =
+            "提示：此处请填写视频的网页链接（非片名），如腾讯/爱奇艺/优酷/芒果/B站播放页网址或直链";
+
     private void updateDetectedHint(String rawInput) {
+        if (rawInput == null || rawInput.trim().isEmpty()) {
+            tvStatus.setText(DEFAULT_STATUS_HINT);
+            return;
+        }
         String url = VipUrlParser.extractUrl(rawInput);
         if (url.isEmpty()) {
-            tvStatus.setText("未检测到 http/https 链接，支持粘贴分享文案或直链");
+            tvStatus.setText("未检测到网址：请输入或粘贴视频的网页链接（以 http/https 开头，非片名）");
             return;
         }
         if (VipUrlParser.isDirectStreamUrl(url)) {
@@ -453,17 +460,17 @@ public class VipParseActivity extends BaseActivity {
         }
         String platform = VipPlatform.matchPlatformName(url);
         if (!platform.isEmpty()) {
-            tvStatus.setText("已识别平台：" + platform + "（点击「解析播放」开始纯 HTTP 解析）");
+            tvStatus.setText("已识别平台：" + platform + "（点击「解析播放」开始自动解析）");
         } else {
-            tvStatus.setText("已识别链接，点击「解析播放」尝试纯 HTTP 解析");
+            tvStatus.setText("已识别网页链接，点击「解析播放」开始自动解析");
         }
     }
 
     private void startParse(String rawInput) {
         final String cleanUrl = VipUrlParser.extractUrl(rawInput);
         if (cleanUrl.isEmpty()) {
-            tvStatus.setText("请先输入或粘贴有效的视频链接（http/https）");
-            Toast.makeText(mContext, "未识别到有效链接", Toast.LENGTH_SHORT).show();
+            tvStatus.setText("请输入或粘贴视频的网页链接（以 http/https 开头，不是视频片名）");
+            Toast.makeText(mContext, "请填写视频的网页链接（非片名）", Toast.LENGTH_SHORT).show();
             return;
         }
         currentRawUrl = cleanUrl;
