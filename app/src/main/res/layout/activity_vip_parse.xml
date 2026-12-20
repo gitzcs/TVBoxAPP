@@ -1,0 +1,398 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 输入、手机扫码、快捷键盘与解析历史层 -->
+    <LinearLayout
+        android:id="@+id/llInputPanel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="@dimen/vs_40"
+        android:paddingTop="@dimen/vs_20"
+        android:paddingRight="@dimen/vs_40"
+        android:paddingBottom="@dimen/vs_20">
+
+        <!-- 顶部标题与线路切换栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:focusable="false"
+                android:text="打开视频链接 · VIP解析"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/ts_30"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvLineBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/shape_user_focus"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="@dimen/vs_15"
+                android:paddingTop="@dimen/vs_8"
+                android:paddingRight="@dimen/vs_15"
+                android:paddingBottom="@dimen/vs_8"
+                android:text="线路：aibox"
+                android:textColor="@color/color_CCFFFFFF"
+                android:textSize="@dimen/ts_22" />
+        </LinearLayout>
+
+        <!-- 链接输入与操作按钮行 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_14"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etUrl"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/vs_50"
+                android:layout_weight="1"
+                android:background="@drawable/shape_user_focus"
+                android:gravity="center_vertical"
+                android:hint="输入/粘贴腾讯、爱奇艺、优酷、B站、芒果链接或直链(.m3u8/.mp4)"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="2"
+                android:paddingLeft="@dimen/vs_15"
+                android:paddingRight="@dimen/vs_15"
+                android:singleLine="true"
+                android:textColor="@android:color/white"
+                android:textColorHint="#88FFFFFF"
+                android:textSize="@dimen/ts_22" />
+
+            <TextView
+                android:id="@+id/tvPaste"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/vs_50"
+                android:layout_marginLeft="@dimen/vs_10"
+                android:background="@drawable/shape_user_focus"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="@dimen/vs_15"
+                android:paddingRight="@dimen/vs_15"
+                android:text="粘贴"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/ts_22" />
+
+            <TextView
+                android:id="@+id/tvClear"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/vs_50"
+                android:layout_marginLeft="@dimen/vs_10"
+                android:background="@drawable/shape_user_focus"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="@dimen/vs_15"
+                android:paddingRight="@dimen/vs_15"
+                android:text="清空"
+                android:textColor="@color/color_CCFFFFFF"
+                android:textSize="@dimen/ts_22" />
+
+            <TextView
+                android:id="@+id/tvPlay"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/vs_50"
+                android:layout_marginLeft="@dimen/vs_10"
+                android:background="@drawable/shape_user_focus"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="@dimen/vs_20"
+                android:paddingRight="@dimen/vs_20"
+                android:text="解析播放"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/ts_22"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 状态提示 -->
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_8"
+            android:ellipsize="end"
+            android:focusable="false"
+            android:maxLines="2"
+            android:text="纯 Java HTTP 解析 · 零 WebView 原生播放 · 支持手机扫码推送或下方快捷输入"
+            android:textColor="#CCBBDEFB"
+            android:textSize="@dimen/ts_20" />
+
+        <!-- 下半区：左（TV 快捷键盘 + 解析历史），右（手机扫码二维码） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/vs_12"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- 左侧：键盘 + 历史 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <com.github.tvbox.osc.ui.tv.widget.UrlKeyboard
+                    android:id="@+id/urlKeyboard"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1.15" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/vs_8"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:focusable="false"
+                        android:text="解析历史（点击重播）"
+                        android:textColor="@color/color_CCFFFFFF"
+                        android:textSize="@dimen/ts_20" />
+
+                    <TextView
+                        android:id="@+id/tvHistoryClear"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/shape_user_focus"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingLeft="@dimen/vs_12"
+                        android:paddingTop="@dimen/vs_4"
+                        android:paddingRight="@dimen/vs_12"
+                        android:paddingBottom="@dimen/vs_4"
+                        android:text="清空历史"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="@dimen/ts_18" />
+                </LinearLayout>
+
+                <com.owen.tvrecyclerview.widget.TvRecyclerView
+                    android:id="@+id/mHistoryList"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="@dimen/vs_6"
+                    android:layout_weight="0.85"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    app:tv_selectedItemIsCentered="false" />
+            </LinearLayout>
+
+            <!-- 右侧：手机扫码推送区 -->
+            <LinearLayout
+                android:layout_width="@dimen/vs_280"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="@dimen/vs_20"
+                android:background="@drawable/shape_danmu_setting_bg"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="@dimen/vs_20">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:focusable="false"
+                    android:text="手机扫码推送链接"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_22"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/ivQRCode"
+                    android:layout_width="@dimen/vs_220"
+                    android:layout_height="@dimen/vs_220"
+                    android:layout_marginTop="@dimen/vs_12"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/tvQrAddress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/vs_10"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="@dimen/ts_18"
+                    tools:text="http://192.168.1.10:9978/vip.html" />
+
+                <TextView
+                    android:id="@+id/tvPlatformHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/vs_8"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:text="支持腾讯 / 爱奇艺 / 优酷 / 芒果 / B站 / 搜狐 / PPTV / 1905 及直链"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="@dimen/ts_16" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 原生全屏播放层（复用 VideoView + IJK/EXO，零 WebView） -->
+    <FrameLayout
+        android:id="@+id/flPlayerContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <xyz.doikki.videoplayer.player.VideoView
+            android:id="@+id/mVideoView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/llPlayerHud"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="#B3000000"
+            android:orientation="vertical"
+            android:paddingLeft="@dimen/vs_30"
+            android:paddingTop="@dimen/vs_15"
+            android:paddingRight="@dimen/vs_30"
+            android:paddingBottom="@dimen/vs_20">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvPlayerTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="middle"
+                    android:focusable="false"
+                    android:singleLine="true"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_24"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvPlayerState"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/vs_15"
+                    android:focusable="false"
+                    android:textColor="#FF80CBC4"
+                    android:textSize="@dimen/ts_20" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/vs_10"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvCurrentTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:focusable="false"
+                    android:text="00:00"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_20" />
+
+                <SeekBar
+                    android:id="@+id/sbProgress"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/vs_12"
+                    android:layout_marginRight="@dimen/vs_12"
+                    android:layout_weight="1"
+                    android:focusable="true"
+                    android:max="1000" />
+
+                <TextView
+                    android:id="@+id/tvDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:focusable="false"
+                    android:text="00:00"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_20" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/vs_10"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvBtnPlayPause"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/shape_user_focus"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingLeft="@dimen/vs_20"
+                    android:paddingTop="@dimen/vs_8"
+                    android:paddingRight="@dimen/vs_20"
+                    android:paddingBottom="@dimen/vs_8"
+                    android:text="暂停"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_22" />
+
+                <TextView
+                    android:id="@+id/tvBtnSwitchLine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/vs_14"
+                    android:background="@drawable/shape_user_focus"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingLeft="@dimen/vs_20"
+                    android:paddingTop="@dimen/vs_8"
+                    android:paddingRight="@dimen/vs_20"
+                    android:paddingBottom="@dimen/vs_8"
+                    android:text="切换线路"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_22" />
+
+                <TextView
+                    android:id="@+id/tvBtnBackInput"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/vs_14"
+                    android:background="@drawable/shape_user_focus"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingLeft="@dimen/vs_20"
+                    android:paddingTop="@dimen/vs_8"
+                    android:paddingRight="@dimen/vs_20"
+                    android:paddingBottom="@dimen/vs_8"
+                    android:text="返回输入"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_22" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

@@ -178,6 +178,16 @@ public class HomeActivity extends BaseActivity {
         this.topLayout = findViewById(R.id.topLayout);
         this.tvDate = findViewById(R.id.tvDate);
         this.tvName = findViewById(R.id.tvName);
+        View tvVipParse = findViewById(R.id.tvVipParse);
+        if (tvVipParse != null) {
+            tvVipParse.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    FastClickCheckUtil.check(v);
+                    jumpActivity(VipParseActivity.class);
+                }
+            });
+        }
         this.contentLayout = findViewById(R.id.contentLayout);
         this.mGridView = findViewById(R.id.mGridView);
         this.mViewPager = findViewById(R.id.mViewPager);
@@ -381,6 +391,7 @@ public class HomeActivity extends BaseActivity {
     private boolean dataInitOk = false;
     private boolean jarInitOk = false;
     private boolean emptyConfigHome = false;
+    private boolean pendingRefreshOnResume = false;
     private boolean searchSpiderWarmStarted = false;
     private TipDialog mConfigErrorDialog;
 
@@ -817,7 +828,8 @@ public class HomeActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (emptyConfigHome && ConfigManager.hasAvailableConfig()) {
+        if (pendingRefreshOnResume || (emptyConfigHome && ConfigManager.hasAvailableConfig())) {
+            pendingRefreshOnResume = false;
             emptyConfigHome = false;
             refreshHome(true);
             return;
@@ -1072,6 +1084,13 @@ public class HomeActivity extends BaseActivity {
         dismissHomeDialogs();
         if (!restart) {
             loadHomeSort(true);
+            return;
+        }
+        // 若用户当前正在前台使用解析/设置/直播等子页，不强行 CLEAR_TASK 打断，回到首页时再刷新
+        android.app.Activity top = AppManager.getInstance().isActivity()
+                ? AppManager.getInstance().currentActivity() : null;
+        if (top != null && top != HomeActivity.this && !top.isFinishing()) {
+            pendingRefreshOnResume = true;
             return;
         }
         Intent intent = new Intent(getApplicationContext(), HomeActivity.class);

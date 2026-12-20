@@ -60,6 +60,13 @@ public class InputRequestProcess implements RequestProcess {
                             }
                             break;
                         }
+                        case "vipPlay": {
+                            String url = params.get("url");
+                            if (url != null && url.trim().length() > 0) {
+                                mDataReceiver.onVipPlayReceived(url.trim());
+                            }
+                            break;
+                        }
                     }
                 }
                 return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "ok");

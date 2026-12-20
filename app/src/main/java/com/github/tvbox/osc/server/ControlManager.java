@@ -9,6 +9,7 @@ import android.text.TextUtils;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.receiver.PushReceiver;
 import com.github.tvbox.osc.receiver.SearchReceiver;
+import com.github.tvbox.osc.ui.activity.VipParseActivity;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.HistoryHelper;
 import com.orhanobut.hawk.Hawk;
@@ -104,6 +105,15 @@ public class ControlManager {
                 @Override
                 public void onPushReceived(String url) {
                     PushReceiver.send(mContext, url);
+                }
+
+                @Override
+                public void onVipPlayReceived(String url) {
+                    if (TextUtils.isEmpty(url) || mContext == null) return;
+                    Intent intent = new Intent(mContext, VipParseActivity.class);
+                    intent.putExtra("url", url.trim());
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    mContext.startActivity(intent);
                 }
             });
             try {

@@ -18,6 +18,12 @@ function push() {
     doAction('push', { url: $('#push_url').val() });
 }
 
+function vipPlay() {
+    const val = ($('#vip_play_url').val() || '').trim();
+    if (!val) return;
+    doAction('vipPlay', { url: val });
+}
+
 function doAction(action, kv) {
     kv['do'] = action;
     // alert(JSON.stringify(kv));
@@ -275,6 +281,8 @@ $(function () {
 var url = window.location.href;
 if (url.indexOf('push.html') > 0)
     showPanel(2);
+else if (url.indexOf('vip.html') > 0)
+    showPanel(4);
 else if (url.indexOf('api.html') > 0)
     showPanel(3);
 else if (url.indexOf('all.html') > 0)
