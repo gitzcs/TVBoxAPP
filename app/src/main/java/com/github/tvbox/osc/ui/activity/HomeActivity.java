@@ -90,6 +90,7 @@ public class HomeActivity extends BaseActivity {
     private LinearLayout contentLayout;
     private TextView tvDate;
     private TextView tvName;
+    private View tvVipParse;
     private TvRecyclerView mGridView;
     private NoScrollViewPager mViewPager;
     private SourceViewModel sourceViewModel;
@@ -142,6 +143,7 @@ public class HomeActivity extends BaseActivity {
             topLayout.setLayoutParams(params);
             topLayout.setAlpha(1.0f);
             refreshTopInfoTextSize();
+            setVipParseFocusEnabled(topHide == 0 && currentSelected == 0);
             topLayout.requestLayout();
         }
     };
@@ -178,13 +180,32 @@ public class HomeActivity extends BaseActivity {
         this.topLayout = findViewById(R.id.topLayout);
         this.tvDate = findViewById(R.id.tvDate);
         this.tvName = findViewById(R.id.tvName);
-        View tvVipParse = findViewById(R.id.tvVipParse);
-        if (tvVipParse != null) {
-            tvVipParse.setOnClickListener(new View.OnClickListener() {
+        this.tvVipParse = findViewById(R.id.tvVipParse);
+        if (this.tvVipParse != null) {
+            this.tvVipParse.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     FastClickCheckUtil.check(v);
                     jumpActivity(VipParseActivity.class);
+                }
+            });
+            this.tvVipParse.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) {
+                        v.animate().scaleX(1.05f).scaleY(1.05f).setDuration(200).setInterpolator(new BounceInterpolator()).start();
+                    } else {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).setInterpolator(new BounceInterpolator()).start();
+                    }
+                }
+            });
+            this.tvVipParse.setOnKeyListener(new View.OnKeyListener() {
+                @Override
+                public boolean onKey(View v, int keyCode, KeyEvent event) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        return focusCurrentSortTab();
+                    }
+                    return false;
                 }
             });
         }
@@ -269,6 +290,11 @@ public class HomeActivity extends BaseActivity {
         this.mGridView.setOnInBorderKeyEventListener(new TvRecyclerView.OnInBorderKeyEventListener() {
             public boolean onInBorderKeyEvent(int direction, View view) {
                 if (direction == View.FOCUS_UP) {
+                    if (topHide == 0 && currentSelected == 0 && sortFocused == 0
+                            && tvVipParse != null && tvVipParse.getVisibility() == View.VISIBLE) {
+                        tvVipParse.requestFocus();
+                        return true;
+                    }
                     BaseLazyFragment baseLazyFragment = fragments.get(sortFocused);
                     if (baseLazyFragment instanceof UserFragment) {
                         refreshHomeSort();
@@ -929,18 +955,45 @@ public class HomeActivity extends BaseActivity {
 
     byte topHide = 0;
 
+    private void setVipParseFocusEnabled(boolean enabled) {
+        if (tvVipParse == null) return;
+        tvVipParse.setVisibility(enabled ? View.VISIBLE : View.INVISIBLE);
+        tvVipParse.setFocusable(enabled);
+        tvVipParse.setClickable(enabled);
+        if (!enabled && tvVipParse.hasFocus() && sortFocusView != null) {
+            sortFocusView.requestFocus();
+        }
+    }
+
+    private boolean focusCurrentSortTab() {
+        if (mGridView == null) return false;
+        if (sortFocusView != null && sortFocusView.isShown() && sortFocusView.requestFocus()) {
+            return true;
+        }
+        RecyclerView.ViewHolder vh = mGridView.findViewHolderForAdapterPosition(sortFocused);
+        if (vh != null && vh.itemView != null && vh.itemView.requestFocus()) {
+            return true;
+        }
+        View focusedChild = mGridView.getFocusedChild();
+        if (focusedChild != null && focusedChild.requestFocus()) {
+            return true;
+        }
+        return mGridView.requestFocus();
+    }
+
     private void changeTop(boolean hide) {
         ViewObj viewObj = new ViewObj(topLayout, (ViewGroup.MarginLayoutParams) topLayout.getLayoutParams());
         AnimatorSet animatorSet = new AnimatorSet();
         animatorSet.addListener(new Animator.AnimatorListener() {
             @Override
             public void onAnimationStart(Animator animation) {
-
+                setVipParseFocusEnabled(!hide);
             }
 
             @Override
             public void onAnimationEnd(Animator animation) {
                 topHide = (byte) (hide ? 1 : 0);
+                setVipParseFocusEnabled(!hide);
             }
 
             @Override
@@ -954,6 +1007,7 @@ public class HomeActivity extends BaseActivity {
             }
         });
         if (hide && topHide == 0) {
+            setVipParseFocusEnabled(false);
             animatorSet.playTogether(ObjectAnimator.ofObject(viewObj, "marginTop", new IntEvaluator(),
                             AutoSizeUtils.mm2px(this.mContext, 10.0f),
                             AutoSizeUtils.mm2px(this.mContext, 0.0f)),
@@ -966,6 +1020,7 @@ public class HomeActivity extends BaseActivity {
             return;
         }
         if (!hide && topHide == 1) {
+            setVipParseFocusEnabled(true);
             animatorSet.playTogether(ObjectAnimator.ofObject(viewObj, "marginTop", new IntEvaluator(),
                             AutoSizeUtils.mm2px(this.mContext, 0.0f),
                             AutoSizeUtils.mm2px(this.mContext, 10.0f)),
