@@ -16,7 +16,8 @@
         android:orientation="horizontal"
         android:paddingLeft="@dimen/vs_50"
         android:paddingRight="@dimen/vs_50"
-        android:paddingTop="@dimen/vs_10"
+        android:paddingTop="@dimen/vs_6"
+        android:paddingBottom="@dimen/vs_4"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toRightOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -34,17 +35,12 @@
             android:textSize="@dimen/ts_30"
             android:textStyle="bold" />
 
-        <View
-            android:layout_width="@dimen/vs_0"
-            android:layout_height="@dimen/vs_1"
-            android:layout_weight="1" />
-
         <LinearLayout
             android:id="@+id/tvVipParse"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginRight="@dimen/vs_15"
-            android:background="@drawable/shape_user_focus"
+            android:layout_marginLeft="@dimen/vs_20"
+            android:background="@drawable/shape_vip_parse_btn"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
@@ -60,7 +56,6 @@
                 android:layout_width="@dimen/vs_28"
                 android:layout_height="@dimen/vs_28"
                 android:layout_gravity="center"
-                android:alpha="0.85"
                 android:src="@drawable/icon_vip_parse" />
 
             <TextView
@@ -73,8 +68,14 @@
                 android:gravity="center"
                 android:text="打开网页视频"
                 android:textColor="@android:color/white"
-                android:textSize="@dimen/ts_26" />
+                android:textSize="@dimen/ts_26"
+                android:textStyle="bold" />
         </LinearLayout>
+
+        <View
+            android:layout_width="@dimen/vs_0"
+            android:layout_height="@dimen/vs_1"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/tvDate"
