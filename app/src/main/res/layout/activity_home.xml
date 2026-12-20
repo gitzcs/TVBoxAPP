@@ -32,26 +32,16 @@
             android:textSize="@dimen/ts_30"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvDate"
+        <View
             android:layout_width="@dimen/vs_0"
-            android:layout_height="match_parent"
-            android:layout_marginRight="@dimen/vs_15"
-            android:layout_weight="1"
-            android:focusable="false"
-            android:focusableInTouchMode="false"
-            android:gravity="right|center_vertical"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textAlignment="gravity"
-            android:textColor="@android:color/white"
-            android:textSize="@dimen/ts_26"
-            tools:text="2026/06/16  周二  15:01" />
+            android:layout_height="@dimen/vs_1"
+            android:layout_weight="1" />
 
         <LinearLayout
             android:id="@+id/tvVipParse"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:layout_marginRight="@dimen/vs_15"
             android:background="@drawable/shape_user_focus"
             android:clickable="true"
             android:focusable="true"
@@ -76,10 +66,24 @@
                 android:focusable="false"
                 android:focusableInTouchMode="false"
                 android:gravity="center"
-                android:text="解析"
+                android:text="打开网页视频"
                 android:textColor="@android:color/white"
                 android:textSize="@dimen/ts_26" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvDate"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:gravity="right|center_vertical"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textAlignment="gravity"
+            android:textColor="@android:color/white"
+            android:textSize="@dimen/ts_26"
+            tools:text="2026/06/16  周二  15:01" />
     </LinearLayout>
 
     <LinearLayout

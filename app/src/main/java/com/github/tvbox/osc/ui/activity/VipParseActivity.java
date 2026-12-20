@@ -3,7 +3,6 @@ package com.github.tvbox.osc.ui.activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -27,8 +26,6 @@ import com.chad.library.adapter.base.BaseViewHolder;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.server.ControlManager;
-import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
-import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.ui.tv.QRCodeGen;
 import com.github.tvbox.osc.ui.tv.widget.UrlKeyboard;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
@@ -50,8 +47,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -84,7 +83,6 @@ public class VipParseActivity extends BaseActivity {
     private TextView tvPaste;
     private TextView tvClear;
     private TextView tvPlay;
-    private TextView tvLineBtn;
     private TextView tvStatus;
     private TextView tvHistoryClear;
     private TvRecyclerView mHistoryList;
@@ -108,8 +106,9 @@ public class VipParseActivity extends BaseActivity {
     private HistoryAdapter historyAdapter;
     private final List<HistoryItem> historyItems = new ArrayList<>();
 
-    private String currentSelectedLineKey;
     private String currentRawUrl = "";
+    private String currentStreamUrl = "";
+    private final Set<String> failedStreamUrls = new HashSet<>();
     private VipParseClient.ParseResult lastResult;
     private int parseSeq = 0;
     private boolean parsing = false;
@@ -155,16 +154,11 @@ public class VipParseActivity extends BaseActivity {
     @Override
     protected void init() {
         parseClient = new VipParseClient();
-        currentSelectedLineKey = Hawk.get(HawkConfig.VIP_PARSE_LINE, VipParseClient.LINE_AIBOX);
-        if (TextUtils.isEmpty(currentSelectedLineKey)) {
-            currentSelectedLineKey = VipParseClient.LINE_AIBOX;
-        }
 
         bindViews();
         initPlayer();
         initHistoryList();
         refreshQRCode();
-        refreshLineButtonText();
         loadHistory();
 
         Intent intent = getIntent();
@@ -203,7 +197,6 @@ public class VipParseActivity extends BaseActivity {
         tvPaste = findViewById(R.id.tvPaste);
         tvClear = findViewById(R.id.tvClear);
         tvPlay = findViewById(R.id.tvPlay);
-        tvLineBtn = findViewById(R.id.tvLineBtn);
         tvStatus = findViewById(R.id.tvStatus);
         tvHistoryClear = findViewById(R.id.tvHistoryClear);
         mHistoryList = findViewById(R.id.mHistoryList);
@@ -244,13 +237,6 @@ public class VipParseActivity extends BaseActivity {
                 FastClickCheckUtil.check(v);
                 hideImm();
                 startParse(etUrl.getText().toString().trim());
-            }
-        });
-        tvLineBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                FastClickCheckUtil.check(v);
-                showLineSelector(false);
             }
         });
         tvHistoryClear.setOnClickListener(new View.OnClickListener() {
@@ -317,7 +303,10 @@ public class VipParseActivity extends BaseActivity {
         tvBtnSwitchLine.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showLineSelector(true);
+                FastClickCheckUtil.check(v);
+                if (!TextUtils.isEmpty(currentRawUrl)) {
+                    startParse(currentRawUrl);
+                }
             }
         });
         tvBtnBackInput.setOnClickListener(new View.OnClickListener() {
@@ -379,9 +368,15 @@ public class VipParseActivity extends BaseActivity {
                     tvPlayerState.setText("播放完成");
                     showHudTemporarily();
                 } else if (playState == VideoView.STATE_ERROR) {
-                    tvPlayerState.setText("播放失败，可点击「切换线路」重试");
+                    if (!TextUtils.isEmpty(currentStreamUrl)) {
+                        failedStreamUrls.add(currentStreamUrl);
+                    }
+                    if (tryAutoFailoverLine()) {
+                        return;
+                    }
+                    tvPlayerState.setText("播放失败，可点击「重新解析」重试");
                     tvBtnPlayPause.setText("重播");
-                    Toast.makeText(mContext, "播放出错，请尝试切换解析线路", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(mContext, "播放出错，可点击重新解析重试", Toast.LENGTH_SHORT).show();
                     showHudTemporarily();
                 }
             }
@@ -472,6 +467,7 @@ public class VipParseActivity extends BaseActivity {
             return;
         }
         currentRawUrl = cleanUrl;
+        failedStreamUrls.clear();
         etUrl.setText(cleanUrl);
         etUrl.setSelection(cleanUrl.length());
         saveHistoryItem(cleanUrl, VipPlatform.matchPlatformName(cleanUrl));
@@ -483,15 +479,14 @@ public class VipParseActivity extends BaseActivity {
         if (VipUrlParser.isDirectStreamUrl(cleanUrl)) {
             tvStatus.setText("识别为直链，正在打开原生播放器…");
         } else {
-            tvStatus.setText("正在通过纯 HTTP 解析" + (platform.isEmpty() ? "" : "【" + platform + "】") + "…");
+            tvStatus.setText("正在自动解析" + (platform.isEmpty() ? "" : "【" + platform + "】") + "…");
         }
 
-        final String lineKey = currentSelectedLineKey;
         final String customUrl = Hawk.get(HawkConfig.VIP_PARSE_CUSTOM_URL, "");
         parseExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                final VipParseClient.ParseResult result = parseClient.resolve(cleanUrl, lineKey, customUrl);
+                final VipParseClient.ParseResult result = parseClient.resolve(cleanUrl, "", customUrl);
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -524,7 +519,29 @@ public class VipParseActivity extends BaseActivity {
         startNativePlay(result.url, result.headers, platformLabel + " · " + result.lineLabel);
     }
 
+    /** 当前线路播放出错时，自动切换到 aibox 返回的下一条可用线路，无需手动选择。 */
+    private boolean tryAutoFailoverLine() {
+        if (lastResult == null || lastResult.lineOptions == null || lastResult.lineOptions.size() <= 1) {
+            return false;
+        }
+        for (VipParseClient.LineOption opt : lastResult.lineOptions) {
+            if (TextUtils.isEmpty(opt.url) || failedStreamUrls.contains(opt.url)) {
+                continue;
+            }
+            String platformLabel = !TextUtils.isEmpty(lastResult.platform)
+                    ? lastResult.platform : VipPlatform.matchPlatformName(currentRawUrl);
+            if (TextUtils.isEmpty(platformLabel)) {
+                platformLabel = "视频播放";
+            }
+            Toast.makeText(mContext, "当前线路播放失败，自动切换到：" + opt.label, Toast.LENGTH_SHORT).show();
+            startNativePlay(opt.url, lastResult.headers, platformLabel + " · aibox · " + opt.label);
+            return true;
+        }
+        return false;
+    }
+
     private void startNativePlay(String url, HashMap<String, String> headers, String title) {
+        currentStreamUrl = url;
         hideImm();
         llInputPanel.setVisibility(View.GONE);
         flPlayerContainer.setVisibility(View.VISIBLE);
@@ -585,150 +602,6 @@ public class VipParseActivity extends BaseActivity {
     private void startProgressLoop() {
         mainHandler.removeCallbacks(progressRunnable);
         mainHandler.post(progressRunnable);
-    }
-
-    // ---------------- 线路切换与自定义 JSON 解析地址 ----------------
-
-    private void refreshLineButtonText() {
-        String customUrl = Hawk.get(HawkConfig.VIP_PARSE_CUSTOM_URL, "");
-        List<VipParseClient.ParseLineItem> lines = VipParseClient.listAvailableLines(customUrl);
-        String label = "aibox";
-        for (VipParseClient.ParseLineItem item : lines) {
-            if (currentSelectedLineKey.equals(item.key)) {
-                label = item.label;
-                break;
-            }
-        }
-        if (label.length() > 14) {
-            label = label.substring(0, 14) + "…";
-        }
-        tvLineBtn.setText("线路：" + label);
-    }
-
-    private void showLineSelector(final boolean replayAfterSelect) {
-        final String customUrl = Hawk.get(HawkConfig.VIP_PARSE_CUSTOM_URL, "");
-        final List<VipParseClient.ParseLineItem> lines = VipParseClient.listAvailableLines(customUrl);
-        final List<String> display = new ArrayList<>();
-        int selectedIdx = 0;
-        for (int i = 0; i < lines.size(); i++) {
-            VipParseClient.ParseLineItem item = lines.get(i);
-            display.add(item.label + (item.key.equals(currentSelectedLineKey) ? "  ✓" : ""));
-            if (item.key.equals(currentSelectedLineKey)) {
-                selectedIdx = i;
-            }
-        }
-        display.add("＋ 设置自定义 JSON 解析地址");
-        display.add("＋ 切换 aibox 多线路（官方A/B…）");
-
-        SelectDialog<String> dialog = new SelectDialog<>(this);
-        dialog.setTip("选择解析线路（纯 HTTP）");
-        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
-            @Override
-            public void click(String value, int pos) {
-                if (pos < lines.size()) {
-                    VipParseClient.ParseLineItem chosen = lines.get(pos);
-                    currentSelectedLineKey = chosen.key;
-                    Hawk.put(HawkConfig.VIP_PARSE_LINE, currentSelectedLineKey);
-                    refreshLineButtonText();
-                    if (replayAfterSelect && !TextUtils.isEmpty(currentRawUrl)) {
-                        startParse(currentRawUrl);
-                    }
-                } else if (pos == lines.size()) {
-                    showCustomLineDialog(replayAfterSelect);
-                } else {
-                    showAiboxSubLineSelector(replayAfterSelect);
-                }
-            }
-
-            @Override
-            public String getDisplay(String val) {
-                return val;
-            }
-        }, SelectDialogAdapter.stringDiff, display, selectedIdx);
-        dialog.show();
-    }
-
-    private void showAiboxSubLineSelector(final boolean replayAfterSelect) {
-        if (lastResult == null || lastResult.lineOptions == null || lastResult.lineOptions.size() <= 1) {
-            Toast.makeText(mContext, "当前视频仅返回 1 条 aibox 线路，直接点解析即可", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        List<String> labels = new ArrayList<>();
-        int sel = 0;
-        for (int i = 0; i < lastResult.lineOptions.size(); i++) {
-            VipParseClient.LineOption opt = lastResult.lineOptions.get(i);
-            labels.add(opt.label + (opt.selected ? "  ✓" : ""));
-            if (opt.selected) sel = i;
-        }
-        SelectDialog<String> dialog = new SelectDialog<>(this);
-        dialog.setTip("切换 aibox 线路");
-        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
-            @Override
-            public void click(String value, int pos) {
-                if (pos >= 0 && pos < lastResult.lineOptions.size()) {
-                    VipParseClient.LineOption opt = lastResult.lineOptions.get(pos);
-                    currentSelectedLineKey = VipParseClient.LINE_AIBOX;
-                    refreshLineButtonText();
-                    String title = (TextUtils.isEmpty(lastResult.platform) ? "视频播放" : lastResult.platform)
-                            + " · aibox · " + opt.label;
-                    if (flPlayerContainer.getVisibility() == View.VISIBLE) {
-                        startNativePlay(opt.url, lastResult.headers, title);
-                    } else if (replayAfterSelect) {
-                        startNativePlay(opt.url, lastResult.headers, title);
-                    }
-                }
-            }
-
-            @Override
-            public String getDisplay(String val) {
-                return val;
-            }
-        }, SelectDialogAdapter.stringDiff, labels, sel);
-        dialog.show();
-    }
-
-    private void showCustomLineDialog(final boolean replayAfterSelect) {
-        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
-        builder.setTitle("自定义 JSON 解析接口");
-        final EditText input = new EditText(this);
-        input.setHint("如 https://example.com/api/?url= 或含 {url}");
-        input.setSingleLine(true);
-        String existing = Hawk.get(HawkConfig.VIP_PARSE_CUSTOM_URL, "");
-        input.setText(existing);
-        int pad = AutoSizeUtils.dp2px(this, 16);
-        input.setPadding(pad, pad, pad, pad);
-        builder.setView(input);
-        builder.setPositiveButton("保存并使用", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                String val = input.getText().toString().trim();
-                Hawk.put(HawkConfig.VIP_PARSE_CUSTOM_URL, val);
-                if (!val.isEmpty()) {
-                    currentSelectedLineKey = VipParseClient.LINE_CUSTOM;
-                    Hawk.put(HawkConfig.VIP_PARSE_LINE, currentSelectedLineKey);
-                } else if (VipParseClient.LINE_CUSTOM.equals(currentSelectedLineKey)) {
-                    currentSelectedLineKey = VipParseClient.LINE_AIBOX;
-                    Hawk.put(HawkConfig.VIP_PARSE_LINE, currentSelectedLineKey);
-                }
-                refreshLineButtonText();
-                if (replayAfterSelect && !TextUtils.isEmpty(currentRawUrl)) {
-                    startParse(currentRawUrl);
-                }
-            }
-        });
-        builder.setNeutralButton("清空", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                Hawk.put(HawkConfig.VIP_PARSE_CUSTOM_URL, "");
-                if (VipParseClient.LINE_CUSTOM.equals(currentSelectedLineKey)) {
-                    currentSelectedLineKey = VipParseClient.LINE_AIBOX;
-                    Hawk.put(HawkConfig.VIP_PARSE_LINE, currentSelectedLineKey);
-                }
-                refreshLineButtonText();
-            }
-        });
-        builder.setNegativeButton("取消", null);
-        builder.show();
     }
 
     // ---------------- 历史记录持久化 ----------------
@@ -813,7 +686,9 @@ public class VipParseActivity extends BaseActivity {
                     return true;
                 }
             } else if (keyCode == KeyEvent.KEYCODE_MENU) {
-                showLineSelector(true);
+                if (!TextUtils.isEmpty(currentRawUrl)) {
+                    startParse(currentRawUrl);
+                }
                 return true;
             }
         }

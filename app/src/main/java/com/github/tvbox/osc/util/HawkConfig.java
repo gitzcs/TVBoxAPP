@@ -84,8 +84,6 @@ public class HawkConfig {
     public static final String DANMU_API = "danmu_api";
     /** VIP 视频链接解析历史（JSON 数组） */
     public static final String VIP_PARSE_HISTORY = "vip_parse_history";
-    /** VIP 视频解析当前选中线路 key（默认 aibox） */
-    public static final String VIP_PARSE_LINE = "vip_parse_line";
     /** VIP 视频解析用户自定义 JSON 线路地址 */
     public static final String VIP_PARSE_CUSTOM_URL = "vip_parse_custom_url";
     public static boolean hotVodDelete;
