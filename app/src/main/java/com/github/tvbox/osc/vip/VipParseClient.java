@@ -66,11 +66,17 @@ import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
  */
 public final class VipParseClient {
 
+    public static final String LINE_937 = "937";
+    public static final String LINE_WMXZ = "wmxz";
     public static final String LINE_AIBOX = "aibox";
+    public static final String LINE_PIANKU = "pianku";
     public static final String LINE_CUSTOM = "custom";
 
     public static final String AIBOX_HOME = "https://aibox.eu.org/";
     public static final String DEFAULT_AIBOX_API = "https://rock-star-gta6-v1.aibox.eu.org/gta6_api";
+    public static final String ENDPOINT_937 = "https://jx.937937.online/api.php?action=resolve&url={url}";
+    public static final String ENDPOINT_WMXZ = "https://jx.wmxz.online/api/official-resolve?url={url}";
+    public static final String ENDPOINT_PIANKU = "https://jx.pianku.online/api/official-resolve?url={url}";
 
     private static final String AIBOX_ACCEPT_PREFIX = "application/vnd.soplayer.v1;key=";
     private static final byte[] HKDF_INFO = "SoPlayer response v1".getBytes(Charset.forName("UTF-8"));
@@ -93,16 +99,16 @@ public final class VipParseClient {
         OkHttpClient base = OkGoHelper.getDefaultClient();
         if (base != null) {
             this.httpClient = base.newBuilder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(18, TimeUnit.SECONDS)
-                    .writeTimeout(10, TimeUnit.SECONDS)
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .writeTimeout(8, TimeUnit.SECONDS)
                     .followRedirects(true)
                     .build();
         } else {
             this.httpClient = new OkHttpClient.Builder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(18, TimeUnit.SECONDS)
-                    .writeTimeout(10, TimeUnit.SECONDS)
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .writeTimeout(8, TimeUnit.SECONDS)
                     .followRedirects(true)
                     .build();
         }
@@ -177,10 +183,13 @@ public final class VipParseClient {
         }
     }
 
-    /** 列出当前可用的解析线路（aibox + 自定义线路 + TVBox 配置里的 JSON 解析器）。 */
+    /** 列出当前可用的解析线路（TVPlayer 三条官方直连 + aibox 油猴同源 + 自定义线路 + TVBox 配置 JSON 解析器）。 */
     public static List<ParseLineItem> listAvailableLines(String customUrl) {
         List<ParseLineItem> out = new ArrayList<>();
-        out.add(new ParseLineItem(LINE_AIBOX, "aibox 线路（油猴同源）", AIBOX_HOME + "?url="));
+        out.add(new ParseLineItem(LINE_937, "937 官方直连", ENDPOINT_937));
+        out.add(new ParseLineItem(LINE_WMXZ, "无名小站直连", ENDPOINT_WMXZ));
+        out.add(new ParseLineItem(LINE_AIBOX, "aibox（油猴同源）", AIBOX_HOME + "?url="));
+        out.add(new ParseLineItem(LINE_PIANKU, "无名小站镜像", ENDPOINT_PIANKU));
         if (customUrl != null && !customUrl.trim().isEmpty()) {
             out.add(new ParseLineItem(LINE_CUSTOM, "自定义解析线路", customUrl.trim()));
         }
@@ -211,7 +220,7 @@ public final class VipParseClient {
     }
 
     /**
-     * 解析视频链接（支持直链、aibox 油猴同源纯 HTTP 解析、自定义 JSON 线路与源配置 JSON 解析器）。
+     * 解析视频链接（自动按 直链 → 937 → 无名小站直连 → aibox → 无名小站镜像 → 自定义/源配置 JSON 依次兜底）。
      */
     public ParseResult resolve(String rawInput, String preferredLineKey, String customParseUrl) {
         String pageUrl = VipUrlParser.extractUrl(rawInput);
@@ -228,13 +237,23 @@ public final class VipParseClient {
 
         List<ParseLineItem> lines = listAvailableLines(customParseUrl);
         List<ParseLineItem> ordered = orderLines(lines, preferredLineKey);
+        VipOfficialResolver.PageHint[] cachedHint = new VipOfficialResolver.PageHint[1];
         StringBuilder errors = new StringBuilder();
         for (ParseLineItem line : ordered) {
             ParseResult r;
             if (LINE_AIBOX.equals(line.key)) {
                 r = resolveAibox(pageUrl, 0, "");
             } else {
-                r = resolveGenericJson(pageUrl, line.label, line.url);
+                int officialKind = VipOfficialResolver.serviceKind(line.url);
+                if (officialKind != VipOfficialResolver.KIND_NONE) {
+                    if (cachedHint[0] == null) {
+                        cachedHint[0] = VipOfficialResolver.fetchPageHint(httpClient, activeCall, pageUrl);
+                    }
+                    r = VipOfficialResolver.resolve(httpClient, activeCall, officialKind,
+                            line.label, pageUrl, cachedHint[0]);
+                } else {
+                    r = resolveGenericJson(pageUrl, line.label, line.url);
+                }
             }
             if (r.ok) {
                 return r;
@@ -816,8 +835,8 @@ public final class VipParseClient {
         return out;
     }
 
-    private static HashMap<String, String> buildPlayHeaders(String pageUrl, String urlKind,
-                                                            JsonObject lineObj, String platform) {
+    static HashMap<String, String> buildPlayHeaders(String pageUrl, String urlKind,
+                                                    JsonObject lineObj, String platform) {
         HashMap<String, String> headers = new HashMap<>();
         if (lineObj != null) {
             copyHeaderObject(lineObj, "header", headers);

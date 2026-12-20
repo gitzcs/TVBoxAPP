@@ -7,6 +7,10 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
@@ -161,6 +165,81 @@ public class VipParserTest {
         assertEquals("https://cdn.example.com/play/ep1.m3u8", generic.url);
         assertEquals("hls", generic.headers.get(ExoMediaSourceHelper.HEADER_FORMAT));
         assertEquals("https://www.bilibili.com/", generic.headers.get("Referer"));
+    }
+
+    @Test
+    public void officialResolverRecognizesThreeEndpointsAndOriginRules() {
+        assertEquals(VipOfficialResolver.KIND_937, VipOfficialResolver.serviceKind(VipParseClient.ENDPOINT_937));
+        assertEquals(VipOfficialResolver.KIND_WMXZ, VipOfficialResolver.serviceKind(VipParseClient.ENDPOINT_WMXZ));
+        assertEquals(VipOfficialResolver.KIND_PIANKU, VipOfficialResolver.serviceKind(VipParseClient.ENDPOINT_PIANKU));
+        assertEquals(VipOfficialResolver.KIND_NONE, VipOfficialResolver.serviceKind("https://example.com/?url={url}"));
+
+        assertTrue(VipOfficialResolver.verifyOrigin(VipOfficialResolver.KIND_937,
+                "https://jx.937937.online/api.php?action=resolve&url=x"));
+        assertTrue(VipOfficialResolver.verifyOrigin(VipOfficialResolver.KIND_PIANKU,
+                "https://jx.wmxz.online/api/official-resolve?url=x"));
+        assertFalse(VipOfficialResolver.verifyOrigin(VipOfficialResolver.KIND_937,
+                "https://evil.example.com/api.php?action=resolve&url=x"));
+    }
+
+    @Test
+    public void officialResolverExtractsMobileTencentAndCleansTitle() {
+        assertEquals("https://m.v.qq.com/x/m/play?vid=a4103peho1d&cid=mzc002001bk7moh",
+                VipOfficialResolver.buildMobileTencentUrl("https://v.qq.com/x/cover/mzc002001bk7moh/a4103peho1d.html"));
+        assertEquals("https://m.v.qq.com/x/m/play?vid=a4103peho1d&cid=mzc002001bk7moh",
+                VipOfficialResolver.buildMobileTencentUrl("https://v.qq.com/x/cover/mzc002001bk7moh.html?vid=a4103peho1d"));
+
+        String html = "<html><head><title>【腾讯视频】 现在就出发 第四季 第10期下：天塌了！</title></head></html>";
+        String raw = VipOfficialResolver.extractTitleFromHtml(html);
+        assertEquals("现在就出发 第四季", VipOfficialResolver.cleanWorkTitle(raw));
+        assertEquals(10, VipOfficialResolver.inferEpisodeFromTitle(raw));
+
+        assertEquals("现在就出发第4季", VipOfficialResolver.programmeTitle("现在就出发 第四季"));
+        assertTrue(VipOfficialResolver.sameProgramme("现在就出发 第4季", "现在就出发 第四季"));
+        // 通用壳页标题应清洗为空，不误传给解析接口
+        assertEquals("", VipOfficialResolver.cleanWorkTitle("腾讯视频"));
+    }
+
+    @Test
+    public void officialResolverHandlesVarietySyntheticIdsMoviesAndSequelGuards() {
+        JsonObject browse = JsonParser.parseString(
+                "{\"status\":\"choose\",\"episode_options\":["
+                        + "{\"episode\":1543075579001,\"label\":\"回顾特辑\",\"synthetic\":true},"
+                        + "{\"episode\":1543075579037,\"label\":\"20261213下\",\"synthetic\":true,\"episode_number\":10},"
+                        + "{\"episode\":1543075579099,\"label\":\"加更\",\"synthetic\":true}"
+                        + "]}").getAsJsonObject();
+        java.util.List<VipOfficialResolver.EpisodeOption> opts = VipOfficialResolver.readEpisodeOptions(browse);
+        assertEquals(3, opts.size());
+        assertFalse(VipOfficialResolver.isMovieOptions(opts, false));
+        // 封面/默认播放自动跳过回顾特辑，选中正片 64 位合成 ID
+        assertEquals(1543075579037L, VipOfficialResolver.pickEpisode(opts, 0).episode);
+        // 指定第 10 集按索引或集号命中正片
+        assertEquals(1543075579037L, VipOfficialResolver.pickEpisode(opts, 2).episode);
+
+        // 单选项电影正片识别
+        JsonObject movieBrowse = JsonParser.parseString(
+                "{\"playable_movie\":true,\"episode_options\":[{\"episode\":1225950172960,\"selection_key\":\"HD国语\"}]}")
+                .getAsJsonObject();
+        assertTrue(VipOfficialResolver.isMovieOptions(VipOfficialResolver.readEpisodeOptions(movieBrowse), true));
+
+        // 候选排序：拒绝解说/花絮、精确片名+年份优先于同源兜底
+        JsonArray cands = JsonParser.parseString(
+                "["
+                        + "{\"contentId\":\"c1\",\"title\":\"三体 电影解说\",\"matches_source\":true},"
+                        + "{\"contentId\":\"c2\",\"title\":\"三体\",\"releaseYear\":\"2019\",\"matches_source\":true},"
+                        + "{\"contentId\":\"c3\",\"title\":\"三体\",\"releaseYear\":\"2023\",\"matches_source\":true}"
+                        + "]").getAsJsonArray();
+        java.util.List<VipOfficialResolver.Candidate> ranked = VipOfficialResolver.rankCandidates(
+                cands, null, "三体", "2023", false);
+        assertEquals(2, ranked.size());
+        assertEquals("c3", ranked.get(0).contentId);
+        assertEquals("c2", ranked.get(1).contentId);
+
+        // validateReadyPayload 拒绝不同季错配
+        JsonObject wrongSeason = JsonParser.parseString(
+                "{\"status\":\"ready\",\"stream_url\":\"https://cdn.example.com/a.m3u8\","
+                        + "\"playback_title\":\"现在就出发 第5季\"}").getAsJsonObject();
+        assertEquals("", VipOfficialResolver.validateReadyPayload(wrongSeason, "现在就出发 第4季", "2026", 1));
     }
 
     /** 模拟服务端用客户端公钥生成 application/vnd.soplayer.v1 加密响应体。 */
