@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
@@ -275,6 +276,9 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
     }
 
     protected static BitmapDrawable globalWp = null;
+    // 默认壁纸的位图整个进程只解码一次：这张图在 240dpi 下解码后约 8MB，
+    // 以前每个页面 onResume 都重新解码一遍，内存吃紧时会直接 OOM 闪退
+    private static Bitmap defaultWp = null;
 
     public void changeWallpaper(boolean force) {
         if (!force && globalWp != null)
@@ -310,9 +314,22 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             throwable.printStackTrace();
             globalWp = null;
         }
-        if (globalWp != null)
+        if (globalWp != null) {
             getWindow().setBackgroundDrawable(globalWp);
-        else
-            getWindow().setBackgroundDrawableResource(R.drawable.app_bg);
+            return;
+        }
+        if (defaultWp == null) {
+            try {
+                defaultWp = BitmapFactory.decodeResource(getResources(), R.drawable.app_bg);
+            } catch (Throwable throwable) {
+                throwable.printStackTrace();
+            }
+            if (defaultWp == null) {
+                // 解码不了就先不设背景，留到下次 onResume 再试
+                return;
+            }
+        }
+        // 每个窗口各建一份 Drawable 共用这张位图，避免不同尺寸的窗口互相改写边界
+        getWindow().setBackgroundDrawable(new BitmapDrawable(getResources(), defaultWp));
     }
 }
