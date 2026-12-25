@@ -58,7 +58,7 @@ android:layout_height="wrap_content">
             android:background="@drawable/shape_setting_model_focus"
             android:gravity="center"
             android:text="回看"
-            android:textColor="@color/color_FFFFFF"
+            android:textColor="@color/dialog_text_primary"
             android:textSize="@dimen/vs_15" />
 
         <com.github.tvbox.osc.ui.tv.widget.AudioWaveView

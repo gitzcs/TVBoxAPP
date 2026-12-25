@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标：前景层。内容收在中央 66dp 安全区内（圆心 54,54，半径 33）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 屏幕外框 -->
+    <path
+        android:pathData="M32.49,36.28h43.03a6.33,6.33 0 0 1 6.33,6.33v20.25a6.33,6.33 0 0 1 -6.33,6.33h-43.03a6.33,6.33 0 0 1 -6.33,-6.33v-20.25a6.33,6.33 0 0 1 6.33,-6.33z"
+        android:strokeWidth="4.22"
+        android:strokeColor="#FFF2B84B"
+        android:strokeLineJoin="round" />
+    <!-- 播放三角 -->
+    <path
+        android:pathData="M49.36,45.56v14.35l12.23,-7.18z"
+        android:strokeWidth="2.95"
+        android:strokeColor="#FFF2B84B"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="49.36"
+                android:startY="45.56"
+                android:endX="61.59"
+                android:endY="59.91"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFE09A" />
+                <item android:offset="1" android:color="#FFC4861A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

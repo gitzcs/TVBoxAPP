@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/color_1890FF" />
+    <!-- 海报角标压在图片上，用深色遮罩底保证白字可读 -->
+    <solid android:color="@color/scrim_80" />
     <corners android:radius="5mm" />
 </shape>

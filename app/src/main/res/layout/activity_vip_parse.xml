@@ -38,7 +38,7 @@
                 android:layout_height="wrap_content"
                 android:focusable="false"
                 android:text="自动解析 · 原生播放"
-                android:textColor="#CC80CBC4"
+                android:textColor="@color/accent"
                 android:textSize="@dimen/ts_22" />
         </LinearLayout>
 
@@ -65,7 +65,7 @@
                 android:paddingRight="@dimen/vs_15"
                 android:singleLine="true"
                 android:textColor="@android:color/white"
-                android:textColorHint="#99FFFFFF"
+                android:textColorHint="@color/dialog_text_hint"
                 android:textSize="@dimen/ts_22" />
 
             <TextView
@@ -95,7 +95,7 @@
                 android:paddingLeft="@dimen/vs_15"
                 android:paddingRight="@dimen/vs_15"
                 android:text="清空"
-                android:textColor="@color/color_CCFFFFFF"
+                android:textColor="@color/dialog_text_secondary"
                 android:textSize="@dimen/ts_22" />
 
             <TextView
@@ -103,14 +103,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="@dimen/vs_50"
                 android:layout_marginLeft="@dimen/vs_10"
-                android:background="@drawable/shape_user_focus"
+                android:background="@drawable/button_detail_play"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingLeft="@dimen/vs_20"
                 android:paddingRight="@dimen/vs_20"
                 android:text="解析播放"
-                android:textColor="@android:color/white"
+                android:textColor="@color/on_accent"
                 android:textSize="@dimen/ts_22"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -125,7 +125,7 @@
             android:focusable="false"
             android:maxLines="2"
             android:text="提示：此处请填写视频的网页链接（非片名），如腾讯/爱奇艺/优酷/芒果/B站播放页网址或直链"
-            android:textColor="#CCFFE082"
+            android:textColor="@color/accent"
             android:textSize="@dimen/ts_20" />
 
         <!-- 下半区：左（TV 快捷键盘 + 解析历史），右（手机扫码二维码） -->
@@ -162,7 +162,7 @@
                         android:layout_weight="1"
                         android:focusable="false"
                         android:text="解析历史（点击重播）"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
 
                     <TextView
@@ -177,7 +177,7 @@
                         android:paddingRight="@dimen/vs_12"
                         android:paddingBottom="@dimen/vs_4"
                         android:text="清空历史"
-                        android:textColor="#CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_18" />
                 </LinearLayout>
 
@@ -237,7 +237,7 @@
                     android:focusable="false"
                     android:gravity="center"
                     android:text="支持腾讯 / 爱奇艺 / 优酷 / 芒果 / B站 / 搜狐 / PPTV / 1905 及直链"
-                    android:textColor="#99FFFFFF"
+                    android:textColor="@color/dialog_text_hint"
                     android:textSize="@dimen/ts_16" />
             </LinearLayout>
         </LinearLayout>
@@ -261,7 +261,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#B3000000"
+            android:background="@color/scrim_70"
             android:orientation="vertical"
             android:paddingLeft="@dimen/vs_30"
             android:paddingTop="@dimen/vs_15"
@@ -292,7 +292,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="@dimen/vs_15"
                     android:focusable="false"
-                    android:textColor="#FF80CBC4"
+                    android:textColor="@color/accent"
                     android:textSize="@dimen/ts_20" />
             </LinearLayout>
 

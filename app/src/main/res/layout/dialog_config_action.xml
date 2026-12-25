@@ -41,7 +41,7 @@
             android:id="@+id/btnActionDelete"
             style="@style/ConfigActionButton"
             android:text="删除配置"
-            android:textColor="@color/color_FFB800" />
+            android:textColor="@color/state_error" />
 
         <TextView
             android:id="@+id/btnActionCancel"

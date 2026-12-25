@@ -32,7 +32,7 @@ public class LiveChannelGroupAdapter extends BaseQuickAdapter<LiveChannelGroup, 
         int groupIndex = item.getGroupIndex();
         holder.itemView.setSelected(groupIndex == selectedGroupIndex);
         if (groupIndex == selectedGroupIndex && groupIndex != focusedGroupIndex) {
-            tvGroupName.setTextColor(mContext.getResources().getColor(R.color.color_1890FF));
+            tvGroupName.setTextColor(mContext.getResources().getColor(R.color.accent));
         } else {
             tvGroupName.setTextColor(Color.WHITE);
         }

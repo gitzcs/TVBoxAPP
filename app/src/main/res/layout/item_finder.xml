@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="marquee"
             android:singleLine="true"
-            android:textColor="@color/color_FFFFFF_70"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_16" />
 
         <TextView
@@ -43,7 +43,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="marquee"
             android:singleLine="true"
-            android:textColor="@color/color_FFFFFF_70"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_16" />
     </LinearLayout>
 

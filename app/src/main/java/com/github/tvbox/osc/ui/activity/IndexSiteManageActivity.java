@@ -254,7 +254,7 @@ public class IndexSiteManageActivity extends BaseActivity {
             TextView enabled = helper.getView(R.id.tvIndexSiteEnabled);
             enabled.setText(item.isEnabled() ? "✓" : "✗");
             enabled.setTextColor(getResources().getColor(
-                    item.isEnabled() ? R.color.color_FFFFFF : R.color.color_FFB800));
+                    item.isEnabled() ? R.color.dialog_text_primary : R.color.accent));
 
             helper.setText(R.id.tvIndexSiteName, item.getName());
             helper.setText(R.id.tvIndexSiteUrl, item.getBaseUrl());

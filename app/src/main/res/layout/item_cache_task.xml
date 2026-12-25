@@ -95,6 +95,6 @@
         android:focusable="true"
         android:padding="@dimen/vs_8"
         android:text="删除"
-        android:textColor="@color/color_FFB800"
+        android:textColor="@color/state_error"
         android:textSize="@dimen/ts_20" />
 </LinearLayout>

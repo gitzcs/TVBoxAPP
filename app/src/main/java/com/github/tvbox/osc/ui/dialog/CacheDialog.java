@@ -111,7 +111,7 @@ public class CacheDialog extends Dialog {
         for (int i = 0; i < bwRow.getChildCount(); i++) {
             TextView btn = (TextView) bwRow.getChildAt(i);
             long pref = Long.parseLong((String) btn.getTag());
-            btn.setTextColor(pref == bandwidthPref ? Color.parseColor("#FFB800") : Color.WHITE);
+            btn.setTextColor(pref == bandwidthPref ? btn.getResources().getColor(R.color.accent) : Color.WHITE);
             btn.setBackgroundResource(pref == bandwidthPref ? R.drawable.button_dialog_vod : R.drawable.shape_setting_model_focus);
         }
     }
@@ -127,7 +127,7 @@ public class CacheDialog extends Dialog {
         for (int i = 0; i < flagRow.getChildCount(); i++) {
             TextView btn = (TextView) flagRow.getChildAt(i);
             boolean sel = btn.getTag().equals(currentFlag);
-            btn.setTextColor(sel ? Color.parseColor("#FFB800") : Color.WHITE);
+            btn.setTextColor(sel ? btn.getResources().getColor(R.color.accent) : Color.WHITE);
             btn.setBackgroundResource(sel ? R.drawable.button_dialog_vod : R.drawable.shape_setting_model_focus);
         }
         // 集数列表

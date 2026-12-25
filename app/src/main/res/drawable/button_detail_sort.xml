@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 次级操作：常态半透明表面 + 细边，焦点提亮并加鎏金描边 -->
     <item android:state_focused="true">
         <shape>
             <corners android:radius="@dimen/vs_20" />
-            <solid android:color="@color/color_FF90CA09" />
-            <stroke android:width="2mm" android:color="@android:color/white" />
+            <solid android:color="@color/surface_3" />
+            <stroke android:width="2mm" android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_focused="false">
         <shape>
             <corners android:radius="@dimen/vs_20" />
-            <solid android:color="@color/color_FF90CA09" />
+            <solid android:color="@color/surface_2_60" />
+            <stroke android:width="1mm" android:color="@color/hairline_strong" />
         </shape>
     </item>
 </selector>

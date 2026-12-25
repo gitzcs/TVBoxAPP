@@ -116,7 +116,7 @@ public class IndexSiteEditDialog extends BaseDialog {
     private void updateToggle() {
         btnToggle.setText(enabled ? "已启用" : "已停用");
         btnToggle.setTextColor(getContext().getResources()
-                .getColor(enabled ? R.color.color_FFFFFF : R.color.color_FFB800));
+                .getColor(enabled ? R.color.dialog_text_primary : R.color.accent));
     }
 
     static String normalizeBaseUrl(String raw) {

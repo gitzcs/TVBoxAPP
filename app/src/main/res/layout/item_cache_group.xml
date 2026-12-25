@@ -50,6 +50,6 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/vs_10"
         android:layout_marginLeft="@dimen/vs_10"
-        android:textColor="@color/color_FFB800"
+        android:textColor="@color/accent"
         android:textSize="@dimen/ts_18" />
 </LinearLayout>

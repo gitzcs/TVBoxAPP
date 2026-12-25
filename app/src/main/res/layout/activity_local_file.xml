@@ -28,7 +28,7 @@
             android:layout_marginTop="@dimen/vs_10"
             android:ellipsize="middle"
             android:singleLine="true"
-            android:textColor="@color/color_CCFFFFFF"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_20" />
 
         <com.owen.tvrecyclerview.widget.TvRecyclerView
@@ -50,7 +50,7 @@
             android:layout_marginTop="@dimen/vs_10"
             android:gravity="center"
             android:text="当前目录为空"
-            android:textColor="@color/color_CCFFFFFF"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_22"
             android:visibility="gone" />
     </LinearLayout>

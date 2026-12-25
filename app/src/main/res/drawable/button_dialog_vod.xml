@@ -3,19 +3,21 @@
     <item android:state_focused="true" android:state_pressed="true">
         <shape>
             <corners android:radius="@dimen/vs_30" />
-            <solid android:color="@color/color_BD0CADE2" />
+            <solid android:color="@color/accent_tonal_strong" />
+            <stroke android:width="@dimen/vs_1" android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_focused="false" android:state_pressed="true">
         <shape>
             <corners android:radius="@dimen/vs_30" />
-            <solid android:color="@color/color_BD0CADE2" />
+            <solid android:color="@color/accent_tonal_strong" />
         </shape>
     </item>
     <item android:state_focused="true">
         <shape>
             <corners android:radius="@dimen/vs_30" />
-            <solid android:color="@color/color_BD0CADE2" />
+            <solid android:color="@color/accent_tonal_strong" />
+            <stroke android:width="@dimen/vs_1" android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_focused="false" android:state_pressed="false">

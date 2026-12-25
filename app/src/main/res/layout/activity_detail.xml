@@ -78,7 +78,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
 
                     <TextView
@@ -91,7 +91,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
 
                     <TextView
@@ -104,7 +104,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
 
                     <TextView
@@ -117,7 +117,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
 
                     <TextView
@@ -130,7 +130,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textColor="@color/color_CCFFFFFF"
+                        android:textColor="@color/dialog_text_secondary"
                         android:textSize="@dimen/ts_20" />
                 </LinearLayout>
 
@@ -142,7 +142,7 @@
                     android:focusable="false"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:textColor="@color/color_CCFFFFFF"
+                    android:textColor="@color/dialog_text_secondary"
                     android:textSize="@dimen/ts_20" />
 
                 <TextView
@@ -153,7 +153,7 @@
                     android:focusable="false"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:textColor="@color/color_CCFFFFFF"
+                    android:textColor="@color/dialog_text_secondary"
                     android:textSize="@dimen/ts_20" />
 
                 <TextView
@@ -163,7 +163,7 @@
                     android:ellipsize="end"
                     android:singleLine="true"
                     android:focusable="false"
-                    android:textColor="@color/color_CCFFFFFF"
+                    android:textColor="@color/dialog_text_secondary"
                     android:textSize="@dimen/ts_20" />
 
 
@@ -175,7 +175,7 @@
                     android:ellipsize="end"
                     android:lineSpacingMultiplier="1.2"
                     android:maxLines="3"
-                    android:textColor="@color/color_CCFFFFFF"
+                    android:textColor="@color/dialog_text_secondary"
                     android:textSize="@dimen/ts_20" />
 
                 <Space
@@ -199,7 +199,7 @@
                         android:nextFocusUp="@id/previewPlayerBlock"
                         android:gravity="center"
                         android:text="立即播放"
-                        android:textColor="@android:color/white"
+                        android:textColor="@color/on_accent"
                         android:textSize="@dimen/vs_20" />
 
                     <TextView

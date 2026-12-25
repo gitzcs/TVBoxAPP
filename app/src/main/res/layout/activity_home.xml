@@ -56,7 +56,8 @@
                 android:layout_width="@dimen/vs_28"
                 android:layout_height="@dimen/vs_28"
                 android:layout_gravity="center"
-                android:src="@drawable/icon_vip_parse" />
+                android:src="@drawable/icon_vip_parse"
+                android:tint="@color/on_accent" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -67,7 +68,7 @@
                 android:focusableInTouchMode="false"
                 android:gravity="center"
                 android:text="打开网页视频"
-                android:textColor="@android:color/white"
+                android:textColor="@color/on_accent"
                 android:textSize="@dimen/ts_26"
                 android:textStyle="bold" />
         </LinearLayout>

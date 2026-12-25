@@ -281,7 +281,7 @@ public class FinderActivity extends BaseActivity implements AutoSourceManager.Li
                 }
                 helper.setText(R.id.tvFinderInfo, sb.toString());
                 tvState.setText("可用");
-                tvState.setTextColor(getResources().getColor(R.color.color_00FF0A));
+                tvState.setTextColor(getResources().getColor(R.color.state_success));
                 btnUse.setVisibility(View.VISIBLE);
                 btnUse.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -292,7 +292,7 @@ public class FinderActivity extends BaseActivity implements AutoSourceManager.Li
             } else {
                 helper.setText(R.id.tvFinderInfo, item.getMessage() == null ? "" : item.getMessage());
                 tvState.setText("不可用");
-                tvState.setTextColor(getResources().getColor(R.color.color_FFB800));
+                tvState.setTextColor(getResources().getColor(R.color.state_error));
                 // 不可用的不给「使用」按钮
                 btnUse.setVisibility(View.GONE);
                 tvState.setOnClickListener(new View.OnClickListener() {

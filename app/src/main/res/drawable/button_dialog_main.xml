@@ -3,15 +3,19 @@
     <item android:state_focused="true">
         <shape>
             <corners android:radius="@dimen/vs_5" />
-            <!--  选中按钮颜色   -->
-            <!--<solid android:color="@color/color_353744" />-->
-            <solid android:color="@color/color_1890FF" />
+            <solid android:color="@color/surface_3" />
+            <stroke
+                android:width="@dimen/vs_2"
+                android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_focused="false">
         <shape>
             <corners android:radius="@dimen/vs_5" />
-            <solid android:color="@color/color_CC353744" />
+            <solid android:color="@color/surface_2_80" />
+            <stroke
+                android:width="@dimen/vs_1"
+                android:color="@color/hairline" />
         </shape>
     </item>
 </selector>

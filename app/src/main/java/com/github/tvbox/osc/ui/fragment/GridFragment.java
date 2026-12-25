@@ -500,8 +500,8 @@ public class GridFragment extends BaseLazyFragment {
         Context context = getContext();
         LayoutInflater inflater = LayoutInflater.from(context);
         assert context != null;
-        final int defaultColor = ContextCompat.getColor(context, R.color.color_FFFFFF);
-        final int selectedColor = ContextCompat.getColor(context, R.color.color_02F8E1);
+        final int defaultColor = ContextCompat.getColor(context, R.color.dialog_text_primary);
+        final int selectedColor = ContextCompat.getColor(context, R.color.accent);
         // 遍历过滤条件数据
         for (MovieSort.SortFilter filter : sortData.filters) {
             View line = inflater.inflate(R.layout.item_grid_filter, gridFilterDialog.filterRoot, false);

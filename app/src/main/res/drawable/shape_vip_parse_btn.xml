@@ -1,39 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 主操作：实心鎏金，文字与图标用 @color/on_accent -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <corners android:radius="10mm" />
-            <gradient
-                android:angle="0"
-                android:endColor="#FFFFAB00"
-                android:startColor="#FFFF5722" />
+            <solid android:color="@color/accent" />
             <stroke
                 android:width="2.5mm"
-                android:color="#FFFFFFFF" />
+                android:color="@color/dialog_text_primary" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
             <corners android:radius="10mm" />
-            <gradient
-                android:angle="0"
-                android:endColor="#FFFFC107"
-                android:startColor="#FFFF7043" />
+            <solid android:color="@color/accent_deep" />
             <stroke
                 android:width="2mm"
-                android:color="#FFFFFFFF" />
+                android:color="@color/dialog_text_primary" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="10mm" />
-            <gradient
-                android:angle="0"
-                android:endColor="#E6FF8F00"
-                android:startColor="#E6FF5722" />
+            <solid android:color="@color/accent" />
             <stroke
                 android:width="1.5mm"
-                android:color="#CCFFE082" />
+                android:color="@color/hairline_strong" />
         </shape>
     </item>
 </selector>

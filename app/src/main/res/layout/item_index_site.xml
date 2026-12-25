@@ -48,7 +48,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="marquee"
             android:singleLine="true"
-            android:textColor="@color/color_FFFFFF_70"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_16" />
 
         <TextView
@@ -57,7 +57,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="marquee"
             android:singleLine="true"
-            android:textColor="@color/color_FFFFFF_70"
+            android:textColor="@color/dialog_text_secondary"
             android:textSize="@dimen/ts_16" />
     </LinearLayout>
 
@@ -84,6 +84,6 @@
         android:focusable="false"
         android:padding="@dimen/vs_10"
         android:text="删除"
-        android:textColor="@color/color_FFB800"
+        android:textColor="@color/state_error"
         android:textSize="@dimen/ts_20" />
 </LinearLayout>

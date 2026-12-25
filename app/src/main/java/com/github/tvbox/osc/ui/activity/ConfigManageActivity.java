@@ -165,7 +165,7 @@ public class ConfigManageActivity extends BaseActivity {
             TextView tvEnabled = helper.getView(R.id.tvEnabled);
             tvEnabled.setText(item.enabled ? "✓" : "✗");
             tvEnabled.setTextColor(getResources().getColor(
-                    item.enabled ? R.color.color_FFFFFF : R.color.color_FFB800));
+                    item.enabled ? R.color.dialog_text_primary : R.color.accent));
 
             boolean isHome = item.id != null && item.id.equals(ConfigManager.getHomeConfigId());
             helper.setText(R.id.tvConfigName,
@@ -175,7 +175,7 @@ public class ConfigManageActivity extends BaseActivity {
             TextView btnHome = helper.getView(R.id.btnHomeConfig);
             if (isHome) {
                 btnHome.setText("✓主页");
-                btnHome.setTextColor(getResources().getColor(R.color.color_FFB800));
+                btnHome.setTextColor(getResources().getColor(R.color.accent));
             } else {
                 btnHome.setText("主页源");
                 btnHome.setTextColor(getResources().getColor(android.R.color.white));

@@ -218,16 +218,16 @@ public class CacheActivity extends BaseActivity {
             TextView state = helper.getView(R.id.tvGroupState);
             if (item.downloading > 0) {
                 state.setText("下载中");
-                state.setTextColor(android.graphics.Color.parseColor("#80D8FF"));
+                state.setTextColor(getResources().getColor(R.color.state_info));
             } else if (item.paused > 0) {
                 state.setText("已暂停");
-                state.setTextColor(android.graphics.Color.parseColor("#FFB800"));
+                state.setTextColor(getResources().getColor(R.color.accent));
             } else if (item.failed > 0) {
                 state.setText("有失败");
-                state.setTextColor(android.graphics.Color.parseColor("#FF6E6E"));
+                state.setTextColor(getResources().getColor(R.color.state_error));
             } else {
                 state.setText("已完成");
-                state.setTextColor(android.graphics.Color.parseColor("#FFB800"));
+                state.setTextColor(getResources().getColor(R.color.accent));
             }
             ImageView ivPic = helper.getView(R.id.ivGroupPic);
             if (item.pic != null && !item.pic.isEmpty()) {

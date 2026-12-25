@@ -3,14 +3,14 @@
     <item android:state_focused="true">
         <shape>
             <corners android:radius="@dimen/vs_5" />
-            <solid android:color="@color/color_6632364E" />
-            <stroke android:width="@dimen/vs_2" android:color="@android:color/white" />
+            <solid android:color="@color/surface_1_40" />
+            <stroke android:width="@dimen/vs_2" android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_focused="false">
         <shape>
             <corners android:radius="@dimen/vs_5" />
-            <solid android:color="@color/color_6632364E" />
+            <solid android:color="@color/surface_1_40" />
         </shape>
     </item>
 </selector>

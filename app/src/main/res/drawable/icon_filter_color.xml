@@ -1,9 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"
     android:height="48dp"
-    android:viewportWidth="1024"
-    android:viewportHeight="1024">
-  <path
-      android:pathData="M540.44,541.27l255.72,-370.61L227.84,170.67l255.72,370.61L483.56,832.5l56.89,34.13L540.44,541.27zM426.67,559L168.7,185.14a45.51,45.51 0,0 1,-8.05 -25.85c0,-25.14 20.38,-45.51 45.51,-45.51h611.68c9.23,0 18.25,2.81 25.85,8.05 20.69,14.27 25.89,42.62 11.61,63.31L597.33,559v408.12l-170.67,-102.4v-305.72z"
-      android:fillColor="#FF5F00"/>
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- minSdk 低于 21 时 Gradle 会把矢量图预生成 PNG，这一步不支持引用 @color/，
+         所以这里必须写 @color/accent 的字面值；改强调色时记得同步。 -->
+    <path
+        android:pathData="M4,4h16l-6.5,7.5v6.5l-3,2v-8.5z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF2B84B"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

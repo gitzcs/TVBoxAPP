@@ -34,8 +34,8 @@ public class LiveChannelItemAdapter extends BaseQuickAdapter<LiveChannelItem, Ba
         int channelIndex = item.getChannelIndex();
         holder.itemView.setSelected(channelIndex == selectedChannelIndex);
         if (channelIndex == selectedChannelIndex && channelIndex != focusedChannelIndex) {
-            tvChannelNum.setTextColor(mContext.getResources().getColor(R.color.color_1890FF));
-            tvChannel.setTextColor(mContext.getResources().getColor(R.color.color_1890FF));
+            tvChannelNum.setTextColor(mContext.getResources().getColor(R.color.accent));
+            tvChannel.setTextColor(mContext.getResources().getColor(R.color.accent));
         }
         else{
             tvChannelNum.setTextColor(Color.WHITE);

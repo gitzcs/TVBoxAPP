@@ -239,7 +239,7 @@
                 android:layout_marginRight="@dimen/vs_5"
                 android:paddingRight="@dimen/vs_10"
                 android:text="播放"
-                android:textColor="@color/color_FFFFFF"
+                android:textColor="@color/dialog_text_primary"
                 android:textSize="@dimen/ts_19" />
 
             <TextView
@@ -363,7 +363,7 @@
                 android:layout_marginRight="@dimen/vs_5"
                 android:padding="@dimen/vs_10"
                 android:text="片头尾"
-                android:textColor="@color/color_FFFFFF"
+                android:textColor="@color/dialog_text_primary"
                 android:textSize="@dimen/ts_19"
                 android:visibility="gone" />
 
@@ -544,7 +544,7 @@
                 android:layout_marginRight="@dimen/vs_5"
                 android:paddingRight="@dimen/vs_10"
                 android:text="解析"
-                android:textColor="@color/color_FFFFFF"
+                android:textColor="@color/dialog_text_primary"
                 android:textSize="@dimen/ts_20" />
 
             <com.owen.tvrecyclerview.widget.TvRecyclerView
@@ -575,7 +575,7 @@
                 android:paddingStart="@dimen/vs_0"
                 android:paddingEnd="@dimen/vs_0"
                 android:text="@string/_00_00"
-                android:textColor="@color/color_FFFFFF"
+                android:textColor="@color/dialog_text_primary"
                 android:textSize="@dimen/ts_20"
                 android:gravity="end|center_vertical"
                 android:textAllCaps="true"
@@ -610,7 +610,7 @@
                 android:paddingStart="@dimen/vs_0"
                 android:paddingEnd="@dimen/vs_0"
                 android:text="@string/_00_00"
-                android:textColor="@color/color_FFFFFF"
+                android:textColor="@color/dialog_text_primary"
                 android:textSize="@dimen/ts_20"
                 android:gravity="start|center_vertical"
                 android:includeFontPadding="false"
@@ -767,7 +767,7 @@
         android:focusableInTouchMode="false"
         android:tag="play_load_net_speed"
         android:text="0"
-        android:textColor="@color/color_FFFFFF"
+        android:textColor="@color/dialog_text_primary"
         android:textSize="@dimen/ts_20" />
 
     <ImageView

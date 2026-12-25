@@ -5,7 +5,7 @@
             <corners android:radius="@dimen/vs_6" />
             <solid android:color="@color/dialog_control_bg_focused" />
             <stroke
-                android:width="@dimen/vs_1"
+                android:width="@dimen/vs_2"
                 android:color="@color/dialog_control_stroke_focused" />
         </shape>
     </item>

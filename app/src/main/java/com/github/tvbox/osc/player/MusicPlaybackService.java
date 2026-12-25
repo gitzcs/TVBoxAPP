@@ -272,7 +272,8 @@ public class MusicPlaybackService extends Service {
         NotificationCompat.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new NotificationCompat.Builder(this, CHANNEL_ID)
                 : new NotificationCompat.Builder(this);
-        builder.setSmallIcon(R.drawable.app_icon)
+        // 通知栏小图标必须是纯 alpha 单色图，彩色应用图标在 Android 5.0+ 会糊成一团
+        builder.setSmallIcon(R.drawable.ic_stat_notify)
                 .setContentTitle(title)
                 .setContentText(subtitle)
                 .setContentIntent(sessionActivity)

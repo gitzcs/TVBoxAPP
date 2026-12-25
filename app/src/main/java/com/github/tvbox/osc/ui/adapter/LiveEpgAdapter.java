@@ -49,8 +49,8 @@ public class LiveEpgAdapter extends BaseQuickAdapter<Epginfo, BaseViewHolder> {
         timeview.setSelected(true);
         wqddg_AudioWaveView.setVisibility(View.GONE);
         if (value.index == selectedEpgIndex && value.index != focusedEpgIndex && (value.currentEpgDate.equals(shiyiDate) || value.currentEpgDate.equals(timeFormat.format(new Date())))) {
-            textview.setTextColor(mContext.getResources().getColor(R.color.color_1890FF));
-            timeview.setTextColor(mContext.getResources().getColor(R.color.color_1890FF));
+            textview.setTextColor(mContext.getResources().getColor(R.color.accent));
+            timeview.setTextColor(mContext.getResources().getColor(R.color.accent));
         }else {
             textview.setTextColor(Color.WHITE);
             timeview.setTextColor(Color.WHITE);

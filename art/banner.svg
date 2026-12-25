@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+  <!--
+    Android TV 桌面横幅（leanback banner，320 x 180 px）
+    由 art/render.py 渲染为 res/drawable-xhdpi/app_banner.png
+  -->
+  <defs>
+    <linearGradient id="bbg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12131A"/>
+      <stop offset="1" stop-color="#07080B"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE09A"/>
+      <stop offset=".5" stop-color="#F2B84B"/>
+      <stop offset="1" stop-color="#C4861A"/>
+    </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD983"/>
+      <stop offset="1" stop-color="#C4861A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".95" cy="0" r="1">
+      <stop offset="0" stop-color="#F2B84B" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#F2B84B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="320" height="180" fill="url(#bbg)"/>
+  <rect width="320" height="180" fill="url(#glow)"/>
+
+  <!-- 与 app_icon.svg 相同的图形，按 0.352 缩放后放在左侧 -->
+  <g transform="translate(-20.14 1.97) scale(0.3521)">
+    <rect x="124" y="172" width="264" height="156" rx="30" fill="none" stroke="url(#gold)" stroke-width="20"/>
+    <path d="M234 216v68l58 -34z" fill="url(#gold)" stroke="url(#gold)" stroke-width="14" stroke-linejoin="round"/>
+  </g>
+
+  <text x="140" y="92" font-family="'Segoe UI','Noto Sans SC',sans-serif" font-size="44" font-weight="700"
+        fill="#F5F3EE">TVBox</text>
+  <rect x="142" y="103" width="44" height="3" rx="1.5" fill="url(#line)"/>
+  <text x="142" y="130" font-family="'Noto Sans SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="500"
+        letter-spacing="1.6" fill="#9A9890">影视 · 直播 · 一屏尽览</text>
+</svg>

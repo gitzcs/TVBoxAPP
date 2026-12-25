@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F0000000"
+    android:background="@color/bg_root_95"
     android:orientation="vertical">
 
     <!-- 顶部标题栏 -->
@@ -21,7 +21,7 @@
             android:layout_height="@dimen/vs_40"
             android:layout_marginEnd="@dimen/vs_15"
             android:layout_marginRight="@dimen/vs_15"
-            android:background="@color/color_FFB800" />
+            android:background="@color/accent" />
 
         <TextView
             android:layout_width="0dp"
@@ -77,6 +77,6 @@
         android:gravity="center"
         android:padding="@dimen/vs_10"
         android:text="停用的配置不会加载；主页源用于显示首页内容"
-        android:textColor="@color/color_FFFFFF_70"
+        android:textColor="@color/dialog_text_secondary"
         android:textSize="@dimen/ts_18" />
 </LinearLayout>

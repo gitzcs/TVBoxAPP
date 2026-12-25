@@ -157,7 +157,7 @@ public class EpisodeDialog extends BaseDialog {
             TextView series = helper.getView(R.id.tvSeries);
             series.setText(item == null ? "" : item.name);
             series.setTextColor(helper.getLayoutPosition() == selectedPosition
-                    ? mContext.getResources().getColor(R.color.color_02F8E1)
+                    ? mContext.getResources().getColor(R.color.accent)
                     : Color.WHITE);
         }
     }
