@@ -73,14 +73,11 @@ def svg(body, view='0 0 24 24'):
 
 # 24 栅格细线图标：白色描边，需要时在布局里用 tint 换色
 GLYPHS = {
-    # 返回 / 前进（保持原图标的粗细观感）
+    # 返回（保持原图标的粗细观感）
     'back': '<path d="M15 5.5l-6.5 6.5l6.5 6.5" stroke-width="2"/>',
-    'pre': '<path d="M9 5.5l6.5 6.5l-6.5 6.5" stroke-width="2"/>',
     # 播放按钮：外圈留一道缺口
     'play': '<circle cx="12" cy="12" r="9.3" stroke-dasharray="53.2 5.2" transform="rotate(40 12 12)"/>'
             '<path d="M10 8.3v7.4l6.3 -3.7z" stroke-width="1.8"/>',
-    'video': '<circle cx="12" cy="12" r="9.2"/>'
-             '<path d="M10 8.1v7.8l6.6 -3.9z" fill="#FFFFFF" stroke="none"/>',
     'loading': '<circle cx="12" cy="12" r="9" stroke-width="2.6" stroke-dasharray="40 16.5"/>',
     # 空状态：屏幕外框 + 一道横线
     'empty': '<rect x="3.5" y="5" width="17" height="14" rx="2.5" stroke-opacity=".6"/>'
@@ -89,8 +86,6 @@ GLYPHS = {
     'placeholder': '<rect x="4.6" y="6.9" width="14.8" height="10.2" rx="1.7" stroke-opacity=".16" stroke-width="1.1"/>'
                    '<path d="M10.3 10.1v3.8l3.3 -1.9z" fill="#FFFFFF" fill-opacity=".16" stroke-opacity=".16" '
                    'stroke-width=".9"/>',
-    'vod_play': '<circle cx="12" cy="12" r="10.2" stroke-width="1.5"/>'
-                '<path d="M10 8.6v6.8l5.8 -3.4z" fill="#FFFFFF" stroke="none"/>',
     'vod_pause': '<circle cx="12" cy="12" r="10.2" stroke-width="1.5"/>'
                  '<path d="M10 8.6v6.8M14.4 8.6v6.8" stroke-width="1.8"/>',
 }
@@ -112,13 +107,10 @@ def build_sheet():
         square('launcher', read('app_icon.svg'), 0, 0),
         square('notify', NOTIFY, 1, 0),
         square('back', svg(GLYPHS['back']), 2, 0),
-        square('pre', svg(GLYPHS['pre']), 3, 0),
         square('play', svg(GLYPHS['play']), 0, 1),
-        square('video', svg(GLYPHS['video']), 1, 1),
         square('empty', svg(GLYPHS['empty']), 2, 1),
         square('placeholder', svg(GLYPHS['placeholder']), 3, 1),
         square('loading', svg(GLYPHS['loading']), 0, 2),
-        square('vod_play', svg(GLYPHS['vod_play']), 1, 2),
         square('vod_pause', svg(GLYPHS['vod_pause']), 2, 2),
         dict(name='scroll_right', svg=SCROLL_RIGHT, x=3 * CELL, y=2 * CELL, w=270, h=290),
         dict(name='scroll_left', svg=SCROLL_LEFT, x=3 * CELL + 280, y=2 * CELL, w=270, h=290),
@@ -194,15 +186,12 @@ def main():
 
     print('应用内 PNG 图标')
     save(resize(cells['back'], 190), os.path.join('drawable', 'icon_back.png'))
-    save(resize(cells['pre'], 190), os.path.join('drawable', 'icon_pre.png'))
     save(resize(cells['play'], 190), os.path.join('drawable', 'icon_play.png'))
-    save(resize(cells['video'], 200), os.path.join('drawable', 'icon_video.png'))
     save(resize(cells['empty'], 128), os.path.join('drawable', 'icon_empty.png'))
     save(resize(cells['loading'], 52), os.path.join('drawable', 'icon_loading.png'))
     save(resize(cells['placeholder'], 250), os.path.join('drawable', 'icon_img_placeholder.png'))
     save(resize(cells['scroll_right'], 27, 29), os.path.join('drawable', 'scrollview.png'))
     save(resize(cells['scroll_left'], 27, 29), os.path.join('drawable', 'scrollviewleft.png'))
-    save(resize(cells['vod_play'], 42), os.path.join('drawable-xhdpi', 'vod_play.png'))
     save(resize(cells['vod_pause'], 42), os.path.join('drawable-xhdpi', 'vod_pause.png'))
 
 
