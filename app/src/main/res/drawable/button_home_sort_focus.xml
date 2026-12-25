@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 分类焦点：底部一道鎏金短线，不再整颗胶囊填色 -->
+    <!-- 分类焦点：底部一道鎏金短线，不再整颗胶囊填色。
+         只用 inset 定位，不用 layer-list 的 android:gravity：那个属性 API 23 才支持，
+         在 4.4 上会被忽略，短线会被拉伸成整块金色。 -->
     <item android:state_focused="true">
         <layer-list>
-            <item>
-                <shape>
-                    <corners android:radius="20mm" />
-                    <solid android:color="@android:color/transparent" />
-                </shape>
-            </item>
             <item
                 android:drawable="@drawable/shape_source_flag_line"
-                android:gravity="bottom|center_horizontal" />
+                android:left="30mm"
+                android:right="30mm"
+                android:top="41mm" />
         </layer-list>
     </item>
     <item android:state_focused="false">
