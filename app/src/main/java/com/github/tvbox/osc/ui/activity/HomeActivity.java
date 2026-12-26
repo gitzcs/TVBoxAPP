@@ -52,6 +52,7 @@ import com.github.tvbox.osc.ui.tv.widget.DefaultTransformer;
 import com.github.tvbox.osc.ui.tv.widget.FixedSpeedScroller;
 import com.github.tvbox.osc.ui.tv.widget.NoScrollViewPager;
 import com.github.tvbox.osc.ui.tv.widget.ViewObj;
+import com.github.tvbox.osc.util.AdultFilter;
 import com.github.tvbox.osc.util.AppManager;
 import com.github.tvbox.osc.util.ConfigManager;
 import com.github.tvbox.osc.util.DefaultConfig;
@@ -254,31 +255,34 @@ public class HomeActivity extends BaseActivity {
             }
 
             public void onItemSelected(TvRecyclerView tvRecyclerView, View view, int position) {
-                if (view != null) {
-                    HomeActivity.this.currentView = view;
-                    HomeActivity.this.isDownOrUp = false;
-                    HomeActivity.this.sortChange = true;
-                    view.animate().scaleX(1.1f).scaleY(1.1f).setInterpolator(new BounceInterpolator()).setDuration(300).start();
-                    TextView textView = view.findViewById(R.id.tvTitle);
-                    textView.getPaint().setFakeBoldText(true);
-                    textView.setTextColor(HomeActivity.this.getResources().getColor(R.color.dialog_text_primary));
-                    textView.invalidate();
-                    MovieSort.SortData sortData = sortAdapter.getItem(position);
-                    if (!sortData.filters.isEmpty()) {
-                        showFilterIcon(sortData.filterSelectCount());
-                    }
-                    HomeActivity.this.sortFocusView = view;
-                    HomeActivity.this.sortFocused = position;
-                    mHandler.removeCallbacks(mDataRunnable);
-                    mHandler.postDelayed(mDataRunnable, 200);
+                // 页签列表刚被重建、还没重新排版时，焦点可能停在已经不存在的位置上，忽略这次回调
+                if (view == null || sortAdapter.getItem(position) == null) {
+                    return;
                 }
+                HomeActivity.this.currentView = view;
+                HomeActivity.this.isDownOrUp = false;
+                HomeActivity.this.sortChange = true;
+                view.animate().scaleX(1.1f).scaleY(1.1f).setInterpolator(new BounceInterpolator()).setDuration(300).start();
+                TextView textView = view.findViewById(R.id.tvTitle);
+                textView.getPaint().setFakeBoldText(true);
+                textView.setTextColor(HomeActivity.this.getResources().getColor(R.color.dialog_text_primary));
+                textView.invalidate();
+                MovieSort.SortData sortData = sortAdapter.getItem(position);
+                if (!sortData.filters.isEmpty()) {
+                    showFilterIcon(sortData.filterSelectCount());
+                }
+                HomeActivity.this.sortFocusView = view;
+                HomeActivity.this.sortFocused = position;
+                mHandler.removeCallbacks(mDataRunnable);
+                mHandler.postDelayed(mDataRunnable, 200);
             }
 
             @Override
             public void onItemClick(TvRecyclerView parent, View itemView, int position) {
                 if (itemView != null && currentSelected == position) {
                     BaseLazyFragment baseLazyFragment = fragments.get(currentSelected);
-                    if ((baseLazyFragment instanceof GridFragment) && !sortAdapter.getItem(position).filters.isEmpty()) {// 弹出筛选
+                    MovieSort.SortData sortData = sortAdapter.getItem(position);
+                    if ((baseLazyFragment instanceof GridFragment) && sortData != null && !sortData.filters.isEmpty()) {// 弹出筛选
                         ((GridFragment) baseLazyFragment).showFilter();
                     } else if (baseLazyFragment instanceof UserFragment) {
                         showSiteSwitch();
@@ -383,9 +387,20 @@ public class HomeActivity extends BaseActivity {
                 if (absXml != null && absXml.sourceKey != null && loadingSourceKey != null && !loadingSourceKey.equals(absXml.sourceKey)) {
                     return;
                 }
+                // 正在显示的源重新加载却没拿到内容（刷新、开关变化触发的，一般是请求失败）：
+                // 保留当前页面，留到下次刷新再生效。内容全是被 18+ 过滤掉的算正常结果，不在此列
+                if (homeSortLoading && !hasHomeContent(absXml) && isDisplayedSource(absXml)
+                        && (absXml == null || absXml.adultFiltered <= 0)) {
+                    cancelHomeSortLoading();
+                    return;
+                }
+                // 源本身有内容、只是全被 18+ 过滤掉了（整个源都是成人内容）：不算坏源，不能当成配置失效去切配置
+                boolean adultFilteredOut = absXml != null && absXml.adultFiltered > 0 && !hasHomeContent(absXml);
+                // 能换源就自动换掉，不停在一个空首页上；换不了才显示空页并提示
+                if (adultFilteredOut && skipAdultFilteredHome()) return;
                 if (!homeSortLoading && !hasHomeContent(absXml)) {
                     if (maybeRerollEmptyRandomHome()) return;
-                    if (switchToNextConfigAfterFailure()) return;
+                    if (!adultFilteredOut && switchToNextConfigAfterFailure()) return;
                 }
                 if (homeSortLoading && !hasHomeContent(absXml) && maybeRerollEmptyRandomHome()) {
                     return;
@@ -402,8 +417,12 @@ public class HomeActivity extends BaseActivity {
                 updateSortData(newSortData);
                 initViewPager(absXml);
                 updateHomeRec(absXml);
+                if (adultFilteredOut) {
+                    Toast.makeText(mContext, "该视频源的内容均为 18+，已按设置过滤", Toast.LENGTH_SHORT).show();
+                }
                 if (home != null && home.getName() != null && !home.getName().isEmpty()) tvName.setText(home.getName());
                 tvName.clearAnimation();
+                displayedSourceKey = absXml == null ? null : absXml.sourceKey;
                 homeSortLoading = false;
                 loadingSourceKey = null;
                 previousHomeName = null;
@@ -412,6 +431,13 @@ public class HomeActivity extends BaseActivity {
                 randomHomeRetryCount = 0;
             }
         });
+    }
+
+    /** 当前页面显示的是哪个源的内容：与正在加载的源相同且加载失败时，保留页面不清空 */
+    private String displayedSourceKey = null;
+
+    private boolean isDisplayedSource(AbsSortXml absXml) {
+        return displayedSourceKey != null && absXml != null && displayedSourceKey.equals(absXml.sourceKey);
     }
 
     private boolean dataInitOk = false;
@@ -899,6 +925,8 @@ public class HomeActivity extends BaseActivity {
             if (currentView != null) {
                 showFilterIcon((int) event.obj);
             }
+        } else if (event.type == RefreshEvent.TYPE_ADULT_FILTER_CHANGE) {
+            reloadHomeForAdultFilter();
         } else if (event.type == RefreshEvent.TYPE_HOME_SOURCE_CHANGE) {
             SourceViewModel.clearRuntimeCache();
             refreshHome(true);
@@ -1055,7 +1083,8 @@ public class HomeActivity extends BaseActivity {
 
     void showSiteSwitch() {
         if (isActivityUnavailable()) return;
-        List<SourceBean> sites = ApiConfig.get().getSwitchSourceBeanList();
+        // 过滤 18+ 时，成人源（名字明显的、或加载过后判定为整站成人的）不再列出来
+        List<SourceBean> sites = AdultFilter.withoutAdultSources(ApiConfig.get().getSwitchSourceBeanList());
         if (sites.isEmpty()) return;
         int select = sites.indexOf(ApiConfig.get().getHomeSourceBean());
         if (select < 0 || select >= sites.size()) select = 0;
@@ -1120,6 +1149,25 @@ public class HomeActivity extends BaseActivity {
         if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) != 1) return;
         if (absXml == null || absXml.videoList == null || UserFragment.homeHotVodAdapter == null) return;
         UserFragment.updateHomeRecommendations(absXml.videoList);
+    }
+
+    /**
+     * 「显示18+内容」开关变化后就地重载首页：优先把内存里最近一次的首页原始结果重发一遍
+     * （不联网，按新开关重新过滤），没有可用结果才重新请求。
+     * 不走带缓存重启首页的那条路：重启会丢掉自动合并的源列表，把用户当前的源换掉。
+     */
+    private void reloadHomeForAdultFilter() {
+        if (isActivityUnavailable()) {
+            return;
+        }
+        SourceBean home = ApiConfig.get().getHomeSourceBean();
+        if (home != null && sourceViewModel.hasLastSort(home.getKey())) {
+            homeSortLoading = true;
+            loadingSourceKey = home.getKey();
+            sourceViewModel.replayLastSort(home.getKey());
+            return;
+        }
+        refreshHome(false);
     }
 
     private void refreshHome(final boolean restart)
@@ -1207,6 +1255,24 @@ public class HomeActivity extends BaseActivity {
         ApiConfig.get().setSourceBean(next);
         loadHomeSort(false);
         return true;
+    }
+
+    /**
+     * 切到的源整个是成人内容、被 18+ 过滤全部去掉时，自动换下一个源（做法同随机换源落到失效站），
+     * 用户不会停在一个空首页上。重试次数用完或没有候选时返回 false，由调用方显示空页并提示。
+     */
+    private boolean skipAdultFilteredHome() {
+        if (!randomHomeActive) {
+            // 手动切源、或开关变化后重载：从这次开始重新计重试次数
+            randomHomeActive = true;
+            randomHomeRetryCount = 0;
+        }
+        if (maybeRerollEmptyRandomHome()) {
+            Toast.makeText(mContext, "该源为成人内容，已按设置自动换源", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        randomHomeActive = false;
+        return false;
     }
 
     /**

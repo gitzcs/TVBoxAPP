@@ -86,5 +86,8 @@ public class HawkConfig {
     public static final String VIP_PARSE_HISTORY = "vip_parse_history";
     /** VIP 视频解析用户自定义 JSON 线路地址 */
     public static final String VIP_PARSE_CUSTOM_URL = "vip_parse_custom_url";
+    /** 是否显示 18+（成人）内容；默认关闭，关闭时成人类目与视频都会被过滤 */
+    public static final String ADULT_CONTENT = "adult_content";
+    public static final boolean DEFAULT_ADULT_CONTENT = false;
     public static boolean hotVodDelete;
 }

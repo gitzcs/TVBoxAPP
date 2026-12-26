@@ -25,6 +25,8 @@ public class RefreshEvent {
     public static final int TYPE_SET_DANMU_SETTINGS = 18;
     public static final int TYPE_DANMU_REFRESH = 19;
     public static final int TYPE_PLAY_QUALITY = 20;
+    /** 设置里「显示18+内容」开关变化 */
+    public static final int TYPE_ADULT_FILTER_CHANGE = 21;
     public int type;
     public Object obj;
 

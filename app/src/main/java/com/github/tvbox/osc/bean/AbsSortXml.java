@@ -21,4 +21,7 @@ public class AbsSortXml implements Serializable {
     public Movie list;
 
     public List<Movie.Video> videoList;
+
+    /** 被 18+ 过滤掉的类目 / 视频条数，仅运行期使用，不参与序列化 */
+    public transient int adultFiltered;
 }

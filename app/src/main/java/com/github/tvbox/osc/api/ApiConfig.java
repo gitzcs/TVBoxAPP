@@ -30,6 +30,7 @@ import com.github.tvbox.osc.finder.SourceFinder;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.util.AES;
 import com.github.tvbox.osc.util.AdBlocker;
+import com.github.tvbox.osc.util.AdultFilter;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.DevicePerf;
 import com.github.tvbox.osc.util.FileUtils;
@@ -1873,6 +1874,8 @@ public class ApiConfig {
      */
     public SourceBean getRandomDirectSourceBean(String excludeKey) {
         ArrayList<SourceBean> candidates = new ArrayList<>();
+        ArrayList<SourceBean> adultNamed = new ArrayList<>();
+        boolean skipAdult = AdultFilter.needFilter();
         for (SourceBean bean : getDedupedSourceBeanList()) {
             if (bean.getType() != 0 && bean.getType() != 1) {
                 continue;
@@ -1880,7 +1883,16 @@ public class ApiConfig {
             if (excludeKey != null && excludeKey.equals(bean.getKey())) {
                 continue;
             }
-            candidates.add(bean);
+            // 过滤 18+ 时优先不换到成人源：名字就明显是成人内容的，或加载过类目后判定为整站成人的。
+            // 全是这类源时照常返回（内容在数据出口仍会被过滤）
+            if (skipAdult && (AdultFilter.isAdultSourceName(bean.getName()) || AdultFilter.isAdultSource(bean.getKey()))) {
+                adultNamed.add(bean);
+            } else {
+                candidates.add(bean);
+            }
+        }
+        if (candidates.isEmpty()) {
+            candidates = adultNamed;
         }
         if (candidates.isEmpty()) {
             return null;

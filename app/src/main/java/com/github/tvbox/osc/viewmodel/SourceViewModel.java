@@ -23,6 +23,7 @@ import com.github.tvbox.osc.bean.MovieSort;
 import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.player.thirdparty.RemoteTVBox;
+import com.github.tvbox.osc.util.AdultFilter;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -148,8 +149,59 @@ public class SourceViewModel extends ViewModel {
     private void postSortResult(String sourceKey, AbsSortXml sortXml) {
         if (sortXml == null) {
             sortXml = new AbsSortXml();
+        } else {
+            rememberLastSort(sourceKey, sortXml);
         }
-        sortResult.postValue(attachSortSource(sourceKey, sortXml));
+        // 18+ 内容在出口处过滤（名字明显的、或类目里成人占比够高的源，整个源都过滤）；
+        // 缓存里保留的是未过滤的原始数据，开关变化后不用清缓存
+        SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
+        sortResult.postValue(attachSortSource(sourceKey, AdultFilter.apply(
+                sourceKey, sourceBean == null ? null : sourceBean.getName(), sortXml)));
+    }
+
+    /** 最近一次发给首页的首页源原始结果（未过滤），「显示18+内容」开关变化时就地重发用，不用再走网络 */
+    private static final Object lastSortLock = new Object();
+    private static String lastSortSourceKey;
+    private static AbsSortXml lastSortResult;
+
+    private static void rememberLastSort(String sourceKey, AbsSortXml sortXml) {
+        boolean hasContent = (sortXml.classes != null && sortXml.classes.sortList != null && !sortXml.classes.sortList.isEmpty())
+                || (sortXml.videoList != null && !sortXml.videoList.isEmpty())
+                || (sortXml.list != null && sortXml.list.videoList != null && !sortXml.list.videoList.isEmpty());
+        if (!hasContent) {
+            return;
+        }
+        synchronized (lastSortLock) {
+            lastSortSourceKey = sourceKey;
+            lastSortResult = sortXml;
+        }
+    }
+
+    public boolean hasLastSort(String sourceKey) {
+        synchronized (lastSortLock) {
+            return sourceKey != null && sourceKey.equals(lastSortSourceKey) && lastSortResult != null;
+        }
+    }
+
+    /** 把最近一次的原始结果重新发一遍（经出口处按当前开关过滤） */
+    public void replayLastSort(String sourceKey) {
+        AbsSortXml cached;
+        synchronized (lastSortLock) {
+            if (sourceKey == null || !sourceKey.equals(lastSortSourceKey)) {
+                return;
+            }
+            cached = lastSortResult;
+        }
+        postSortResult(sourceKey, cached);
+    }
+
+    /** 类目页 / 搜索结果在出口处过滤 18+ 内容；详情不过滤，避免从历史记录点开时无内容可播 */
+    private void filterAdult(AbsXml data, MutableLiveData<AbsXml> result) {
+        if (data == null || data.movie == null
+                || (result != listResult && result != searchResult && result != quickSearchResult)) {
+            return;
+        }
+        AdultFilter.filterVideos(data.sourceKey, data.movie.videoList);
     }
 
     private static boolean hasActionSort(AbsSortXml sortXml) {
@@ -1841,6 +1893,7 @@ public class SourceViewModel extends ViewModel {
             }
             AbsXml data = (AbsXml) xstream.fromXML(xml);
             absXml(data, sourceKey, searchToken);
+            filterAdult(data, result);
             if (searchResult == result) {
                 EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_SEARCH_RESULT, data));
             } else if (quickSearchResult == result) {
@@ -1897,6 +1950,7 @@ public class SourceViewModel extends ViewModel {
             }.getType());
             AbsXml data = absJson.toAbsXml();
             absXml(data, sourceKey, searchToken);
+            filterAdult(data, result);
             if (searchResult == result) {
                 EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_SEARCH_RESULT, data));
             } else if (quickSearchResult == result) {

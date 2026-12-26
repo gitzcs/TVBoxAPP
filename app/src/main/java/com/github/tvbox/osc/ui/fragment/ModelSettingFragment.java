@@ -109,6 +109,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private boolean selectLocalLive;
     private TextView tvDanmuOpenText;
     private TextView tvDanmuApiText;
+    private TextView tvAdultContentText;
 
     public static ModelSettingFragment newInstance() {
         return new ModelSettingFragment().setArguments();
@@ -133,6 +134,8 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvDanmuOpenText.setText(DanmuHelper.isOpen() ? "开启" : "关闭");
         tvDanmuApiText = findViewById(R.id.danmuApiText);
         refreshDanmuApiText();
+        tvAdultContentText = findViewById(R.id.adultContentText);
+        tvAdultContentText.setText(Hawk.get(HawkConfig.ADULT_CONTENT, HawkConfig.DEFAULT_ADULT_CONTENT) ? "开启" : "关闭");
         tvAutoSwitchLineText = findViewById(R.id.autoSwitchLineText);
         tvAutoSwitchLineText.setText(Hawk.get(HawkConfig.AUTO_SWITCH_LINE, true) ? "开启" : "关闭");
         tvRecStyleText = findViewById(R.id.showRecStyleText);
@@ -786,6 +789,17 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 boolean is_purify=Hawk.get(HawkConfig.M3U8_PURIFY, HawkConfig.DEFAULT_M3U8_PURIFY);
                 Hawk.put(HawkConfig.M3U8_PURIFY, !is_purify);
                 tvm3u8AdText.setText(!is_purify ? "开启" : "关闭");
+            }
+        });
+        findViewById(R.id.llAdultContent).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                boolean show = !Hawk.get(HawkConfig.ADULT_CONTENT, HawkConfig.DEFAULT_ADULT_CONTENT);
+                Hawk.put(HawkConfig.ADULT_CONTENT, show);
+                tvAdultContentText.setText(show ? "开启" : "关闭");
+                // 首页就地重新加载当前源，按新的开关重新过滤类目和内容（回到首页时生效）
+                EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_ADULT_FILTER_CHANGE));
             }
         });
         findViewById(R.id.danmuOpen).setOnClickListener(new View.OnClickListener() {
