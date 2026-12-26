@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
+import android.util.LruCache;
 import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
@@ -43,7 +44,23 @@ import java.util.Random;
 import me.jessyan.autosize.utils.AutoSizeUtils;
 
 public class ImgUtil {
-    private static final Map<String, Drawable> drawableCache = new HashMap<>();
+    /**
+     * 占位图（加载过程中显示的图标）：只跟尺寸有关，按尺寸缓存。布局里用到的尺寸只有十来种，设个上限兜底。
+     */
+    private static final LruCache<String, Drawable> placeholderCache = new LruCache<>(16);
+
+    /**
+     * 兜底图（图片加载失败时显示的片名首字）：只跟首字和尺寸有关，按「首字 + 尺寸」缓存，并按占用的字节数设上限。
+     * 以前用完整片名当 key、又不设上限，每次加载还都先画好备着：每换一批影片就多出一批海报尺寸的位图，
+     * 一直占着不放，频繁切换视频源时内存只涨不落。
+     */
+    private static final LruCache<String, Drawable> drawableCache = new LruCache<String, Drawable>(6 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Drawable value) {
+            Bitmap bitmap = ((BitmapDrawable) value).getBitmap();
+            return bitmap.getRowBytes() * bitmap.getHeight();
+        }
+    };
     public static int defaultWidth = 244;
     public static int defaultHeight = 320;
 
@@ -111,12 +128,11 @@ public class ImgUtil {
     public static void load(String url, ImageView view, int roundingRadius, int newWidth, int newHeight, String label, ImageView.ScaleType scaleType) {
         view.setScaleType(scaleType);
         if (roundingRadius <= 0) roundingRadius = 1;
-        Drawable fallback = createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, newWidth, newHeight, roundingRadius);
-        Drawable placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius);
         if (isInvalidImageUrl(url)) {
-            view.setImageDrawable(fallback);
+            view.setImageDrawable(createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, newWidth, newHeight, roundingRadius));
             return;
         }
+        Drawable placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius);
         RequestOptions options = new RequestOptions()
                 .format(DecodeFormat.PREFER_RGB_565)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
@@ -129,8 +145,7 @@ public class ImgUtil {
                 .asBitmap()
                 .load(getUrl(url))
                 .placeholder(placeholder)
-                .error(fallback)
-                .listener(getListener(view, scaleType, fallback))
+                .listener(getListener(view, scaleType, label, newWidth, newHeight, roundingRadius))
                 .apply(options)
                 .into(view);
     }
@@ -138,12 +153,11 @@ public class ImgUtil {
     public static void load(String url, ImageView view, int roundingRadius, int newWidth, int newHeight, String label) {
         view.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (roundingRadius <= 0) roundingRadius = 1;
-        Drawable fallback = createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, newWidth, newHeight, roundingRadius);
-        Drawable placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius);
         if (isInvalidImageUrl(url)) {
-            view.setImageDrawable(fallback);
+            view.setImageDrawable(createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, newWidth, newHeight, roundingRadius));
             return;
         }
+        Drawable placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius);
         RequestOptions options = new RequestOptions()
                 .format(DecodeFormat.PREFER_RGB_565)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
@@ -156,8 +170,7 @@ public class ImgUtil {
                 .asBitmap()
                 .load(getUrl(url))
                 .placeholder(placeholder)
-                .error(fallback)
-                .listener(getListener(view, ImageView.ScaleType.CENTER_CROP, fallback))
+                .listener(getListener(view, ImageView.ScaleType.CENTER_CROP, label, newWidth, newHeight, roundingRadius))
                 .apply(options)
                 .into(view);
     }
@@ -190,9 +203,11 @@ public class ImgUtil {
         if (width <= 0) width = 180;
         if (height <= 0) height = 240;
         if (cornerRadius <= 0) cornerRadius = 1;
-        String key = text + "_" + width + "x" + height + "_" + (int) cornerRadius;
+        // 图上只画首字，所以也只按首字缓存；同首字的影片共用一张
+        String key = "text_" + text.substring(0, 1) + "_" + width + "x" + height + "_" + (int) cornerRadius;
+        Drawable cached = drawableCache.get(key);
+        if (cached != null) return cached;
         text = text.substring(0, 1);
-        if (drawableCache.containsKey(key)) return drawableCache.get(key);
         int randomColor = getRandomColor();
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
@@ -218,7 +233,8 @@ public class ImgUtil {
         if (height <= 0) height = 240;
         if (cornerRadius <= 0) cornerRadius = 1;
         String key = "placeholder_" + width + "x" + height + "_" + (int) cornerRadius;
-        if (drawableCache.containsKey(key)) return drawableCache.get(key);
+        Drawable cached = placeholderCache.get(key);
+        if (cached != null) return cached;
 
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
@@ -231,12 +247,13 @@ public class ImgUtil {
         }
 
         Drawable drawable = new BitmapDrawable(App.getInstance().getResources(), bitmap);
-        drawableCache.put(key, drawable);
+        placeholderCache.put(key, drawable);
         return drawable;
     }
 
     public static void clearCache() {
-        drawableCache.clear();
+        placeholderCache.evictAll();
+        drawableCache.evictAll();
     }
 
     public static void clearMemoryCache() {
@@ -317,12 +334,14 @@ public class ImgUtil {
         headers.put(key, value.trim());
     }
 
-    private static RequestListener<Bitmap> getListener(final ImageView view, final ImageView.ScaleType scaleType, final Drawable fallback) {
+    private static RequestListener<Bitmap> getListener(final ImageView view, final ImageView.ScaleType scaleType,
+                                                       final String label, final int width, final int height, final float cornerRadius) {
         return new RequestListener<Bitmap>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Bitmap> target, boolean isFirstResource) {
+                // 兜底图到这一步才做：绝大多数图片都能加载出来，提前画好只是白占内存
                 view.setScaleType(scaleType);
-                view.setImageDrawable(fallback);
+                view.setImageDrawable(createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, width, height, cornerRadius));
                 return true;
             }
 
