@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="@dimen/vs_720"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/shape_danmu_setting_bg"
+        android:orientation="vertical"
+        android:padding="@dimen/vs_30">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/vs_15"
+            android:text="直播源地址"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_26" />
+
+        <EditText
+            android:id="@+id/liveSourceUrlInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/input_dialog_api_input"
+            android:hint="https://…/live.m3u"
+            android:imeOptions="actionDone"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textColor="@color/dialog_text_primary"
+            android:textColorHint="@color/dialog_text_hint"
+            android:textSize="@dimen/ts_22" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_10"
+            android:text="支持 M3U、TXT 直播表和包含 lives 的 TVBox 配置；保存前会验证频道及真实流。"
+            android:textColor="@color/dialog_text_secondary"
+            android:textSize="@dimen/ts_18" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_20"
+            android:gravity="right"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/liveSourceUrlOk"
+                android:layout_width="@dimen/vs_120"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="@dimen/vs_10"
+                android:background="@drawable/button_danmu_setting"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="@dimen/vs_10"
+                android:text="验证并应用"
+                android:textColor="@color/dialog_text_primary"
+                android:textSize="@dimen/ts_20" />
+
+            <TextView
+                android:id="@+id/liveSourceUrlCancel"
+                android:layout_width="@dimen/vs_120"
+                android:layout_height="wrap_content"
+                android:background="@drawable/button_danmu_setting"
+                android:focusable="true"
+                android:gravity="center"
+                android:padding="@dimen/vs_10"
+                android:text="取消"
+                android:textColor="@color/dialog_text_primary"
+                android:textSize="@dimen/ts_20" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

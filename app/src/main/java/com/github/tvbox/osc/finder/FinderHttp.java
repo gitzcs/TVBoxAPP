@@ -2,6 +2,9 @@ package com.github.tvbox.osc.finder;
 
 import com.github.catvod.net.OkHttp;
 
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -78,6 +81,102 @@ public final class FinderHttp {
         } catch (Throwable th) {
             String msg = th.getMessage();
             return FinderResult.fail(msg == null ? th.getClass().getSimpleName() : msg);
+        }
+    }
+
+    /**
+     * 用 GET 读取频道流开头的一小段，验证播放器真正需要的 M3U8 清单或媒体响应。
+     * 不使用完整下载，也不以 HEAD 代替，因为不少直播服务会拒绝 HEAD 或返回 200 空体。
+     */
+    public static FinderResult probeStream(String url, Map<String, String> headers,
+                                           int timeoutSeconds) {
+        if (url == null || !url.startsWith("http")) {
+            return FinderResult.fail("URL 非法: " + url);
+        }
+        try {
+            OkHttpClient client = OkHttp.client(
+                    TimeUnit.SECONDS.toMillis(Math.max(2, timeoutSeconds)));
+            okhttp3.Request.Builder builder = new okhttp3.Request.Builder()
+                    .url(url)
+                    .tag(TAG);
+            boolean hasRange = false;
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    if (entry.getKey() == null || entry.getValue() == null) {
+                        continue;
+                    }
+                    if ("Range".equalsIgnoreCase(entry.getKey())) {
+                        hasRange = true;
+                    }
+                    builder.header(entry.getKey(), entry.getValue());
+                }
+            }
+            if (!hasRange) {
+                builder.header("Range", "bytes=0-65535");
+            }
+            try (okhttp3.Response response = client.newCall(builder.get().build()).execute()) {
+                if (!response.isSuccessful()) {
+                    return FinderResult.fail(response.code(), "HTTP " + response.code());
+                }
+                okhttp3.ResponseBody body = response.body();
+                if (body == null) {
+                    return FinderResult.fail("空响应体");
+                }
+
+                String contentType = body.contentType() == null
+                        ? "" : body.contentType().toString().toLowerCase(Locale.ROOT);
+                String effectiveUrl = response.request().url().toString().toLowerCase(Locale.ROOT);
+                boolean expectsHls = effectiveUrl.contains(".m3u8")
+                        || contentType.contains("mpegurl")
+                        || contentType.contains("m3u");
+                if (contentType.contains("text/html")) {
+                    return FinderResult.fail("返回了 HTML 页面");
+                }
+
+                byte[] buffer = new byte[2048];
+                int total = 0;
+                InputStream in = body.byteStream();
+                try {
+                    while (total < buffer.length) {
+                        int read = in.read(buffer, total, buffer.length - total);
+                        if (read < 0) {
+                            break;
+                        }
+                        total += read;
+                        String current = new String(buffer, 0, total,
+                                Charset.forName("UTF-8")).trim();
+                        if (current.toUpperCase(Locale.ROOT).contains("#EXTM3U")) {
+                            break;
+                        }
+                        if (!expectsHls && !current.startsWith("#")) {
+                            break;
+                        }
+                    }
+                } finally {
+                    try {
+                        in.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (total <= 0) {
+                    return FinderResult.fail("响应体为空");
+                }
+
+                String preview = new String(buffer, 0, total,
+                        Charset.forName("UTF-8")).trim();
+                String lower = preview.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("<!doctype html") || lower.startsWith("<html")) {
+                    return FinderResult.fail("返回了 HTML 页面");
+                }
+                if ((expectsHls || lower.startsWith("#ext"))
+                        && !preview.toUpperCase(Locale.ROOT).contains("#EXTM3U")) {
+                    return FinderResult.fail("HLS 清单无效");
+                }
+                return FinderResult.ok(preview);
+            }
+        } catch (Throwable th) {
+            return FinderResult.fail(th.getMessage() == null
+                    ? th.getClass().getSimpleName() : th.getMessage());
         }
     }
 

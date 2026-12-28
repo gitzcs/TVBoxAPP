@@ -241,12 +241,9 @@ public final class AutoSourceManager {
         if (liveUrl == null) {
             liveUrl = "";
         }
-        boolean missingLocalLive = liveUrl != null
-                && liveUrl.startsWith(LiveSourceStore.SCHEME)
-                && LiveSourceStore.read(appContext, liveUrl) == null;
-        if (!liveUrl.startsWith(LiveSourceStore.SCHEME)
-                && shouldAutoApplyLiveSource(liveUrl, Hawk.get(HawkConfig.API_URL, ""))
-                || missingLocalLive) {
+        boolean managedLocalLive = LiveSourceStore.isLocal(liveUrl);
+        if (managedLocalLive || shouldAutoApplyLiveSource(
+                liveUrl, Hawk.get(HawkConfig.API_URL, ""))) {
             scheduler.execute(new Runnable() {
                 @Override
                 public void run() {
@@ -257,8 +254,7 @@ public final class AutoSourceManager {
         // 立刻要联网刷新时不必抢跑（刷新成功后本来就会合并）；只有还要等很久、
         // 而合并源又不存在时，才先用缓存里的可用源生成一份；不强行切走用户已选的其它配置
         if (delay > 0 && !cached.isEmpty() && !hasMergedSource()) {
-            final boolean shouldPromote = !ConfigManager.hasAvailableConfig()
-                    || LocalSourceStore.MERGED_URL.equals(Hawk.get(HawkConfig.API_URL, ""));
+            final boolean shouldPromote = !ConfigManager.hasAvailableConfig();
             scheduler.execute(new Runnable() {
                 @Override
                 public void run() {
@@ -373,6 +369,111 @@ public final class AutoSourceManager {
         void onDone(Finding finding, boolean saved);
     }
 
+    /** 直播源选择页使用：返回经过列表解析和真实流抽检的候选。 */
+    public interface LiveDiscoverCallback {
+        void onDone(List<LiveSourceFinder.Candidate> candidates, String error);
+    }
+
+    public void discoverLiveAsync(final boolean includeGithub,
+                                  final LiveDiscoverCallback callback) {
+        ensureScheduler();
+        scheduler.execute(new Runnable() {
+            @Override
+            public void run() {
+                List<LiveSourceFinder.Candidate> candidates = Collections.emptyList();
+                String error = null;
+                try {
+                    candidates = liveFinder.discover(includeGithub,
+                            new LiveSourceFinder.Progress() {
+                                @Override
+                                public void onStage(String message) {
+                                    stage = message;
+                                    notifyState();
+                                }
+                            });
+                } catch (Throwable t) {
+                    error = t.getClass().getSimpleName() + ": " + t.getMessage();
+                } finally {
+                    stage = null;
+                    notifyState();
+                }
+                final List<LiveSourceFinder.Candidate> result = candidates;
+                final String message = error;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (callback != null) callback.onDone(result, message);
+                    }
+                });
+            }
+        });
+    }
+
+    public interface LiveUseCallback {
+        void onDone(boolean ok, String message);
+    }
+
+    /** 手动选择/添加直播源：同样先验证真实频道流，成功后才切换。 */
+    public void useLiveAsync(final String url, final LiveUseCallback callback) {
+        useLiveAsync(url, null, callback);
+    }
+
+    public void useLiveAsync(final String url, final String name,
+                             final LiveUseCallback callback) {
+        ensureScheduler();
+        final String safeUrl = url == null ? "" : url.trim();
+        scheduler.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = LiveSourceStore.write(appContext, name, safeUrl);
+                if (ok) {
+                    Hawk.put(HawkConfig.LIVE_API_URL,
+                            LiveSourceStore.urlFor(safeUrl));
+                    EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
+                }
+                final boolean result = ok;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (callback != null) {
+                            callback.onDone(result, result
+                                    ? "直播源已保存并应用" : "未解析到频道或没有可访问的测试流");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /** 应用设置页里已保存在本机的直播表，不重新联网，也不更换其内容。 */
+    public void useSavedLiveAsync(final String localUrl,
+                                  final LiveUseCallback callback) {
+        ensureScheduler();
+        scheduler.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = LiveSourceStore.isLocal(localUrl)
+                        && LiveSourceStore.read(appContext, localUrl) != null;
+                if (ok) {
+                    Hawk.put(HawkConfig.LIVE_API_URL, localUrl);
+                    EventBus.getDefault().post(
+                            new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
+                }
+                final boolean result = ok;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (callback != null) {
+                            callback.onDone(result, result
+                                    ? "已切换到本地保存的直播源"
+                                    : "本地直播表不存在，请重新查找或添加");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     /** 从本地缓存删除一条（不处理当前正在使用的配置）。 */
     public void removeCached(String url) {
         cache.remove(url);
@@ -470,7 +571,7 @@ public final class AutoSourceManager {
      * 新内容在下次加载配置时生效。只能在调度线程上调用（和找源、手动合并串行）。
      */
     private void autoMergeToLocal() {
-        autoMergeToLocal(true);
+        autoMergeToLocal(false);
     }
 
     private void autoMergeToLocal(boolean promoteHome) {
@@ -484,7 +585,9 @@ public final class AutoSourceManager {
             return;
         }
         ConfigBean bean = ensureMergedConfig();
-        if (promoteHome) {
+        // 后台刷新只维护合并文件；没有可用配置时才允许建立首个默认配置。
+        // 不得因定时刷新覆盖用户已经选好的主页源。
+        if (promoteHome && !ConfigManager.hasAvailableConfig()) {
             promoteMergedConfig(bean);
         }
         LOG.i("自动合并完成：" + outcome.message);
@@ -563,7 +666,7 @@ public final class AutoSourceManager {
         try {
             doRefresh(includeGithub);
             if (cache.lastAttemptOk()) {
-                autoMergeToLocal();
+                autoMergeToLocal(false);
             }
             applyLiveSourceIfSafe(includeGithub);
         } catch (Throwable t) {
@@ -585,8 +688,7 @@ public final class AutoSourceManager {
      */
     private void applyLiveSourceIfSafe(boolean includeGithub) {
         String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
-        boolean autoManaged = shouldAutoApplyLiveSource(current,
-                Hawk.get(HawkConfig.API_URL, ""));
+        boolean autoManaged = needsLiveSourceRepair(current);
         if (!autoManaged) {
             return;
         }
@@ -606,8 +708,9 @@ public final class AutoSourceManager {
                 return;
             }
             LiveSourceFinder.Candidate best = candidates.get(0);
-            if (LiveSourceStore.write(appContext, best.getUrl())) {
-                String localUrl = LiveSourceStore.urlFor(best.getUrl());
+            String remoteUrl = best.getUrl() == null ? "" : best.getUrl().trim();
+            if (LiveSourceStore.write(appContext, best.getName(), remoteUrl)) {
+                String localUrl = LiveSourceStore.urlFor(remoteUrl);
                 Hawk.put(HawkConfig.LIVE_API_URL, localUrl);
                 EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
                 LOG.i("直播找源已应用：" + best.getName() + "（" + best.getChannels() + " 条线路）");
@@ -625,8 +728,23 @@ public final class AutoSourceManager {
         String point = pointApiUrl == null ? "" : pointApiUrl.trim();
         return current.isEmpty()
                 || "assets://live_fallback.m3u".equals(current)
-                || current.startsWith(LiveSourceStore.SCHEME)
                 || (!point.isEmpty() && point.equals(current));
+    }
+
+    /**
+     * 本地直播源只有在文件丢失或抽样流不可达时才自动修复；文件仍然可用时
+     * 即使经历了重启或定时刷新也不重新挑选，避免用户的选择被覆盖。
+     */
+    private boolean needsLiveSourceRepair(String liveUrl) {
+        String current = liveUrl == null ? "" : liveUrl.trim();
+        if (shouldAutoApplyLiveSource(current, Hawk.get(HawkConfig.API_URL, ""))) {
+            return true;
+        }
+        if (!LiveSourceStore.isLocal(current)) {
+            return false;
+        }
+        String content = LiveSourceStore.read(appContext, current);
+        return content == null || !LiveSourceFinder.hasReachableStream(content);
     }
 
     /**

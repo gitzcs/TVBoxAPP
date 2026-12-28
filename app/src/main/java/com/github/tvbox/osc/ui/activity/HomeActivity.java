@@ -454,7 +454,6 @@ public class HomeActivity extends BaseActivity {
         }
         emptyConfigHome = false;
         if (dataInitOk && jarInitOk) {
-            maybeRandomizeHomeSourceOnce();
             loadHomeSort(false);
             if (hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
                 LOG.e("有");
@@ -1208,32 +1207,10 @@ public class HomeActivity extends BaseActivity {
         return isFinishing() || (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed());
     }
 
-    /**
-     * 每个进程只随机一次主页源：本次打开应用后第一次配置加载成功时，
-     * 从直连采集站里随机换一个主页源。配置切换/首页刷新事件不会再触发。
-     */
-    private static boolean sRandomHomePending = true;
-
-    /** 当前主页源来自随机选择；其首页内容为空时允许自动换下一个。 */
+    /** 当前主页源是用户主动刷新随机选出的；其首页内容为空时允许继续换下一个。 */
     private boolean randomHomeActive = false;
     private int randomHomeRetryCount = 0;
     private static final int RANDOM_HOME_MAX_RETRY = 5;
-
-    private void maybeRandomizeHomeSourceOnce() {
-        if (!sRandomHomePending) {
-            return;
-        }
-        sRandomHomePending = false;
-        SourceBean current = ApiConfig.get().getHomeSourceBean();
-        SourceBean random = ApiConfig.get().getRandomDirectSourceBean(current == null ? null : current.getKey());
-        if (random == null || current == null || random.getKey().equals(current.getKey())) {
-            return;
-        }
-        LOG.i("本次打开随机主页源：" + random.getName());
-        randomHomeActive = true;
-        randomHomeRetryCount = 0;
-        ApiConfig.get().setSourceBean(random);
-    }
 
     /**
      * 随机选中的主页源首页内容为空（站点失效）时，自动换下一个随机直连站重试。

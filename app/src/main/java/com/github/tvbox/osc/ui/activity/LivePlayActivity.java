@@ -122,7 +122,6 @@ import xyz.doikki.videoplayer.player.VideoView;
  * @description:
  */
 public class LivePlayActivity extends BaseActivity {
-    private static final String BUILTIN_LIVE_FALLBACK_URL = "assets://live_fallback.m3u";
     public static Context context;
     private VideoView<xyz.doikki.videoplayer.player.AbstractPlayer> mVideoView;
     private View switchChannelSnapshotOverlay;
@@ -179,7 +178,6 @@ public class LivePlayActivity extends BaseActivity {
     private int liveConfigRequestId = 0;
     private final List<Integer> attemptedLiveConfigIndexes = new ArrayList<>();
     private boolean switchingLiveConfigAfterEmpty = false;
-    private boolean builtinLiveFallbackAttempted = false;
     private LivePlayerManager livePlayerManager = new LivePlayerManager();
     private ArrayList<Integer> channelGroupPasswordConfirmed = new ArrayList<>();
 
@@ -264,7 +262,6 @@ public class LivePlayActivity extends BaseActivity {
     protected void init() {
         context = this;
         attemptedLiveConfigIndexes.clear();
-        builtinLiveFallbackAttempted = false;
         epgStringAddress = getConfiguredEpgAddress();
 
         setLoadSir(findViewById(R.id.live_root));
@@ -3704,40 +3701,8 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private boolean loadBuiltinLiveFallback() {
-        if (builtinLiveFallbackAttempted) return false;
-        builtinLiveFallbackAttempted = true;
-        final int requestId = ++liveConfigRequestId;
-        LOG.i("echo-live-source-exhausted, switch to built-in fallback");
-        Hawk.put(HawkConfig.LIVE_API_URL, BUILTIN_LIVE_FALLBACK_URL);
-        ApiConfig.get().loadLiveConfig(false, new ApiConfig.LoadConfigCallback() {
-            @Override
-            public void success() {
-                mHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (requestId != liveConfigRequestId || isFinishing()) return;
-                        initLiveChannelList();
-                        initLiveSettingGroupList();
-                    }
-                });
-            }
-
-            @Override
-            public void error(String msg) {
-                LOG.w("echo-built-in-live-fallback-error:" + msg);
-                mHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (requestId != liveConfigRequestId || isFinishing()) return;
-                        setEmptyLiveChannelList();
-                    }
-                });
-            }
-
-            @Override
-            public void notice(String msg) {
-            }
-        });
-        return true;
+        // 内置风景备用地址已多次出现 403；不能让频道流播放失败后自动覆盖用户当前直播源。
+        LOG.w("echo-live-source-exhausted, keep current source instead of dead fallback");
+        return false;
     }
 }

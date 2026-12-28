@@ -26,8 +26,10 @@ import com.github.tvbox.osc.bean.IJKCode;
 import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.finder.IndexSiteStore;
+import com.github.tvbox.osc.finder.LiveSourceStore;
 import com.github.tvbox.osc.finder.SourceIndex;
 import com.github.tvbox.osc.ui.activity.ConfigManageActivity;
+import com.github.tvbox.osc.ui.activity.LiveSourceManageActivity;
 import com.github.tvbox.osc.ui.activity.IndexSiteManageActivity;
 import com.github.tvbox.osc.ui.activity.LocalFileActivity;
 import com.github.tvbox.osc.ui.activity.SettingActivity;
@@ -87,6 +89,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private TextView tvRender;
     private TextView tvScale;
     private TextView tvApi;
+    private TextView tvLiveSource;
     private TextView tvIndexSite;
     private TextView tvApiLine;
     private View llApi;
@@ -153,6 +156,8 @@ public class ModelSettingFragment extends BaseLazyFragment {
         llApiHistory = findViewById(R.id.llApiHistory);
         llApiLine = findViewById(R.id.llApiLine);
         tvApi = findViewById(R.id.tvApi);
+        tvLiveSource = findViewById(R.id.tvLiveSource);
+        refreshLiveSourceText();
         tvIndexSite = findViewById(R.id.tvIndexSite);
         tvApiLine = findViewById(R.id.tvApiLine);
         tvHomeApi = findViewById(R.id.tvHomeApi);
@@ -352,6 +357,13 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 FastClickCheckUtil.check(v);
                 // 多配置管理：新增/编辑/启停/设主页源
                 ((BaseActivity) mActivity).jumpActivity(ConfigManageActivity.class);
+            }
+        });
+        findViewById(R.id.llLiveSource).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                ((BaseActivity) mActivity).jumpActivity(LiveSourceManageActivity.class);
             }
         });
         findViewById(R.id.llIndexSite).setOnClickListener(new View.OnClickListener() {
@@ -924,6 +936,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         if (tvApi != null) {
             tvApi.setText(getCurrentConfigLabel());
         }
+        refreshLiveSourceText();
         refreshIndexSiteText();
     }
 
@@ -933,6 +946,23 @@ public class ModelSettingFragment extends BaseLazyFragment {
         List<SourceIndex.IndexSite> sites =
                 new IndexSiteStore(mContext).load(index.indexSites());
         tvIndexSite.setText(IndexSiteStore.summary(sites));
+    }
+
+    private void refreshLiveSourceText() {
+        if (tvLiveSource == null) return;
+        String url = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        if (url == null || url.trim().isEmpty()) {
+            tvLiveSource.setText("未设置");
+            return;
+        }
+        String safeUrl = url.trim();
+        if (!LiveSourceStore.isLocal(safeUrl)) {
+            tvLiveSource.setText(safeUrl);
+            return;
+        }
+        String savedName = mContext == null ? ""
+                : LiveSourceStore.nameForLocalSource(mContext, safeUrl);
+        tvLiveSource.setText(savedName.isEmpty() ? "本地直播源" : savedName);
     }
 
     private void refreshApiLineText() {
