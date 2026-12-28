@@ -21,6 +21,7 @@ import com.github.tvbox.osc.bean.IJKCode;
 import com.github.tvbox.osc.bean.LiveChannelItem;
 import com.github.tvbox.osc.bean.LiveSettingGroup;
 import com.github.tvbox.osc.bean.LiveSettingItem;
+import com.github.tvbox.osc.finder.LiveSourceStore;
 import com.github.tvbox.osc.bean.ParseBean;
 import com.github.tvbox.osc.bean.ProxyRule;
 import com.github.tvbox.osc.bean.SourceBean;
@@ -280,6 +281,25 @@ public class ApiConfig {
             return;
         }
         final String liveApiUrl = apiUrl;
+        if (LiveSourceStore.isLocal(liveApiUrl)) {
+            String localContent = LiveSourceStore.read(App.getInstance(), liveApiUrl);
+            if (localContent == null) {
+                callback.error("直播源文件不存在");
+                return;
+            }
+            try {
+                parseLiveConfigContent(liveApiUrl, localContent);
+                if (hasLiveConfigResult()) {
+                    loadedLiveConfigUrl = liveApiUrl;
+                    callback.success();
+                    return;
+                }
+                callback.error("直播配置解析失败");
+            } catch (Throwable th) {
+                callback.error("直播配置解析失败");
+            }
+            return;
+        }
         String liveApiConfigUrl = configUrl(liveApiUrl);
         final String liveConfigKey = TempKey;
         File live_cache = new File(App.getInstance().getFilesDir().getAbsolutePath() + "/" + MD5.encode(liveApiUrl));

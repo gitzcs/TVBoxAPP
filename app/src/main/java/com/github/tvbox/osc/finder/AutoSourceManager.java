@@ -174,6 +174,7 @@ public final class AutoSourceManager {
     private final Context appContext;
     private final SourceCache cache;
     private final SourceFinder finder;
+    private final LiveSourceFinder liveFinder;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
@@ -196,6 +197,7 @@ public final class AutoSourceManager {
         this.appContext = context.getApplicationContext();
         this.cache = new SourceCache(appContext);
         this.finder = new SourceFinder(appContext);
+        this.liveFinder = new LiveSourceFinder(appContext);
     }
 
     public static AutoSourceManager get(Context context) {
@@ -235,6 +237,23 @@ public final class AutoSourceManager {
         long delay = nextDelayMs();
         LOG.i("下次自动找源：" + (delay <= 0 ? "立即" : (delay / 1000) + "s 后"));
         scheduleRefresh(delay);
+        String liveUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        if (liveUrl == null) {
+            liveUrl = "";
+        }
+        boolean missingLocalLive = liveUrl != null
+                && liveUrl.startsWith(LiveSourceStore.SCHEME)
+                && LiveSourceStore.read(appContext, liveUrl) == null;
+        if (!liveUrl.startsWith(LiveSourceStore.SCHEME)
+                && shouldAutoApplyLiveSource(liveUrl, Hawk.get(HawkConfig.API_URL, ""))
+                || missingLocalLive) {
+            scheduler.execute(new Runnable() {
+                @Override
+                public void run() {
+                    applyLiveSourceIfSafe(cache.includeGithub());
+                }
+            });
+        }
         // 立刻要联网刷新时不必抢跑（刷新成功后本来就会合并）；只有还要等很久、
         // 而合并源又不存在时，才先用缓存里的可用源生成一份；不强行切走用户已选的其它配置
         if (delay > 0 && !cached.isEmpty() && !hasMergedSource()) {
@@ -546,6 +565,7 @@ public final class AutoSourceManager {
             if (cache.lastAttemptOk()) {
                 autoMergeToLocal();
             }
+            applyLiveSourceIfSafe(includeGithub);
         } catch (Throwable t) {
             LOG.e("自动找源异常", t);
             cache.markAttempt(false, t.getClass().getSimpleName() + ": " + t.getMessage());
@@ -557,6 +577,56 @@ public final class AutoSourceManager {
             return;
         }
         scheduleRefresh(nextDelayMs());
+    }
+
+    /**
+     * 直播表独立查找。只在没有直播地址、仍在使用内置风景备用源，或上次地址
+     * 已经失效时自动接管；用户手动选择的直播地址不会被定时任务覆盖。
+     */
+    private void applyLiveSourceIfSafe(boolean includeGithub) {
+        String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        boolean autoManaged = shouldAutoApplyLiveSource(current,
+                Hawk.get(HawkConfig.API_URL, ""));
+        if (!autoManaged) {
+            return;
+        }
+        stage = "正在查找可用直播源…";
+        notifyState();
+        try {
+            List<LiveSourceFinder.Candidate> candidates = liveFinder.discover(
+                    includeGithub, new LiveSourceFinder.Progress() {
+                        @Override
+                        public void onStage(String message) {
+                            stage = message;
+                            notifyState();
+                        }
+                    });
+            if (candidates.isEmpty()) {
+                LOG.w("直播找源：本轮未找到可解析的直播源，保留当前地址");
+                return;
+            }
+            LiveSourceFinder.Candidate best = candidates.get(0);
+            if (LiveSourceStore.write(appContext, best.getUrl())) {
+                String localUrl = LiveSourceStore.urlFor(best.getUrl());
+                Hawk.put(HawkConfig.LIVE_API_URL, localUrl);
+                EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
+                LOG.i("直播找源已应用：" + best.getName() + "（" + best.getChannels() + " 条线路）");
+            }
+        } catch (Throwable t) {
+            LOG.e("直播找源异常，保留当前地址", t);
+        } finally {
+            stage = null;
+            notifyState();
+        }
+    }
+
+    static boolean shouldAutoApplyLiveSource(String liveUrl, String pointApiUrl) {
+        String current = liveUrl == null ? "" : liveUrl.trim();
+        String point = pointApiUrl == null ? "" : pointApiUrl.trim();
+        return current.isEmpty()
+                || "assets://live_fallback.m3u".equals(current)
+                || current.startsWith(LiveSourceStore.SCHEME)
+                || (!point.isEmpty() && point.equals(current));
     }
 
     /**

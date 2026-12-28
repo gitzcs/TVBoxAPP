@@ -1,0 +1,22 @@
+{
+  "sources": [
+    {
+      "name": "iptv-org 中国频道",
+      "url": "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u"
+    },
+    {
+      "name": "YueChan Live",
+      "url": "https://raw.githubusercontent.com/YueChan/Live/main/IPTV.m3u"
+    },
+    {
+      "name": "Free-TV IPTV",
+      "url": "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"
+    }
+  ],
+  "github": {
+    "enabled": true,
+    "queries": ["iptv m3u in:name,description"],
+    "maxRepos": 3,
+    "filenames": ["IPTV.m3u", "playlist.m3u8", "playlist.m3u"]
+  }
+}

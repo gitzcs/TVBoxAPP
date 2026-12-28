@@ -264,6 +264,8 @@
 # 内置源索引与找源结果: Gson 模型, 字段名即 JSON key
 -keep class com.github.tvbox.osc.finder.SourceIndex { *; }
 -keep class com.github.tvbox.osc.finder.SourceIndex$* { *; }
+-keep class com.github.tvbox.osc.finder.LiveSourceIndex { *; }
+-keep class com.github.tvbox.osc.finder.LiveSourceIndex$* { *; }
 -keep class com.github.tvbox.osc.finder.Finding { *; }
 
 # Hawk 持久化的 Serializable 模型: 类名与字段名必须跨版本稳定
