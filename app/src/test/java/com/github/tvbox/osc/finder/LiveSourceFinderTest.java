@@ -5,6 +5,7 @@ import com.github.tvbox.osc.util.live.TxtSubscribe;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class LiveSourceFinderTest {
@@ -76,6 +77,33 @@ public class LiveSourceFinderTest {
         assertTrue(saved.isSaved());
         assertEquals("live://abc.m3u", saved.getVisitUrl());
         assertEquals(53, saved.getPreferredChannels());
+    }
+
+    @Test
+    public void currentSourceFollowsBothLocalAndRemoteSettings() {
+        String firstUrl = "https://example.com/first.m3u";
+        String secondUrl = "https://example.com/second.m3u";
+        LiveSourceFinder.Candidate first = LiveSourceFinder.Candidate.saved(
+                "第一", firstUrl, LiveSourceStore.urlFor(firstUrl), 5, 5, 5, 5, 1L);
+        LiveSourceFinder.Candidate second = LiveSourceFinder.Candidate.saved(
+                "第二", secondUrl, LiveSourceStore.urlFor(secondUrl), 5, 5, 5, 5, 2L);
+
+        assertTrue(first.matchesUrl(LiveSourceStore.urlFor(firstUrl)));
+        assertFalse(second.matchesUrl(LiveSourceStore.urlFor(firstUrl)));
+        assertTrue(second.matchesUrl("  " + secondUrl + "  "));
+        assertFalse(first.matchesUrl(secondUrl));
+        assertFalse(first.matchesUrl(null));
+        assertFalse(first.matchesUrl(""));
+    }
+
+    @Test
+    public void discoveredCandidateMatchesItsSavedPlaylist() {
+        String url = "https://example.com/live.m3u";
+        LiveSourceFinder.Candidate candidate =
+                new LiveSourceFinder.Candidate("新源", url, 20, 10);
+        assertTrue(candidate.matchesUrl(url));
+        assertTrue(candidate.matchesUrl(LiveSourceStore.urlFor(url)));
+        assertFalse(candidate.matchesUrl("live://other.m3u"));
     }
 
     @Test

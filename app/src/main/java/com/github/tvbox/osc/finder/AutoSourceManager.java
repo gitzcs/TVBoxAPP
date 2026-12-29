@@ -8,6 +8,7 @@ import com.github.tvbox.osc.bean.ConfigBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.util.ConfigManager;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.util.LOG;
 import com.orhanobut.hawk.Hawk;
 
@@ -26,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 「自动找源」的调度中枢：<b>启动即用本地，后台定时刷新，直到通了为止</b>。
@@ -181,6 +183,8 @@ public final class AutoSourceManager {
 
     private volatile ScheduledExecutorService scheduler;
     private volatile ExecutorService liveExecutor;
+    private volatile ExecutorService liveUseExecutor;
+    private final AtomicLong liveSelectionRevision = new AtomicLong();
     private volatile boolean refreshing;
     /**
      * 是否已经排过调度任务。
@@ -272,6 +276,11 @@ public final class AutoSourceManager {
         if (live != null) {
             live.shutdownNow();
             liveExecutor = null;
+        }
+        ExecutorService liveUse = liveUseExecutor;
+        if (liveUse != null) {
+            liveUse.shutdownNow();
+            liveUseExecutor = null;
         }
         synchronized (this) {
             started = false;
@@ -386,7 +395,7 @@ public final class AutoSourceManager {
                 List<LiveSourceFinder.Candidate> candidates = Collections.emptyList();
                 String error = null;
                 try {
-                    candidates = liveFinder.discover(includeGithub,
+                    candidates = liveFinder.discoverAndSave(includeGithub,
                             new LiveSourceFinder.Progress() {
                                 @Override
                                 public void onStage(String message) {
@@ -423,27 +432,15 @@ public final class AutoSourceManager {
 
     public void useLiveAsync(final String url, final String name,
                              final LiveUseCallback callback) {
-        ensureLiveExecutor();
+        ensureLiveUseExecutor();
+        final long revision = liveSelectionRevision.incrementAndGet();
         final String safeUrl = url == null ? "" : url.trim();
-        liveExecutor.execute(new Runnable() {
+        liveUseExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = LiveSourceStore.write(appContext, name, safeUrl);
-                if (ok) {
-                    Hawk.put(HawkConfig.LIVE_API_URL,
-                            LiveSourceStore.urlFor(safeUrl));
-                    EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
-                }
-                final boolean result = ok;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (callback != null) {
-                            callback.onDone(result, result
-                                    ? "直播源已保存并应用" : "未解析到频道或没有可访问的测试流");
-                        }
-                    }
-                });
+                finishLiveUse(ok, LiveSourceStore.urlFor(safeUrl), revision,
+                        "直播源已保存并应用", "未解析到频道或没有可访问的测试流", callback);
             }
         });
     }
@@ -451,30 +448,43 @@ public final class AutoSourceManager {
     /** 应用设置页里已保存在本机的直播表，不重新联网，也不更换其内容。 */
     public void useSavedLiveAsync(final String localUrl,
                                   final LiveUseCallback callback) {
-        ensureLiveExecutor();
-        liveExecutor.execute(new Runnable() {
+        ensureLiveUseExecutor();
+        final long revision = liveSelectionRevision.incrementAndGet();
+        liveUseExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = LiveSourceStore.isLocal(localUrl)
                         && LiveSourceStore.read(appContext, localUrl) != null;
-                if (ok) {
-                    Hawk.put(HawkConfig.LIVE_API_URL, localUrl);
-                    EventBus.getDefault().post(
-                            new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
-                }
-                final boolean result = ok;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (callback != null) {
-                            callback.onDone(result, result
-                                    ? "已切换到本地保存的直播源"
-                                    : "本地直播表不存在，请重新查找或添加");
-                        }
-                    }
-                });
+                finishLiveUse(ok, localUrl, revision, "已切换到本地保存的直播源",
+                        "本地直播表不存在，请重新查找或添加", callback);
             }
         });
+    }
+
+    private void finishLiveUse(final boolean ready, final String localUrl,
+                               final long revision, final String success,
+                               final String failure, final LiveUseCallback callback) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                boolean latest = revision == liveSelectionRevision.get();
+                boolean applied = ready && latest && selectLiveUrl(localUrl);
+                if (callback != null) {
+                    callback.onDone(applied, applied ? success : (!latest
+                            ? "已保留较新的直播源选择"
+                            : (ready ? "直播源设置保存失败，请重试" : failure)));
+                }
+            }
+        });
+    }
+
+    /** 在主线程统一提交配置，再通知界面，避免界面先显示成功而设置仍是旧值。 */
+    private boolean selectLiveUrl(String url) {
+        if (!Hawk.put(HawkConfig.LIVE_API_URL, url)) return false;
+        HistoryHelper.setLiveApiHistory(url);
+        EventBus.getDefault().post(
+                new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE, url));
+        return true;
     }
 
     /** 从本地缓存删除一条（不处理当前正在使用的配置）。 */
@@ -667,6 +677,24 @@ public final class AutoSourceManager {
         }
     }
 
+    /** 手动切换独立执行，不能排在耗时的直播查找或自动修复后面。 */
+    private void ensureLiveUseExecutor() {
+        if (liveUseExecutor == null) {
+            synchronized (this) {
+                if (liveUseExecutor == null) {
+                    liveUseExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "live-source-selection");
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     private void scheduleLiveRepair(final boolean includeGithub) {
         ensureLiveExecutor();
         liveExecutor.execute(new Runnable() {
@@ -718,7 +746,8 @@ public final class AutoSourceManager {
      * 已经失效时自动接管；用户手动选择的直播地址不会被定时任务覆盖。
      */
     private void applyLiveSourceIfSafe(boolean includeGithub) {
-        String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        final long revision = liveSelectionRevision.get();
+        final String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
         boolean autoManaged = needsLiveSourceRepair(current);
         if (!autoManaged) {
             return;
@@ -726,7 +755,7 @@ public final class AutoSourceManager {
         liveStage = "正在查找可用直播源…";
         notifyState();
         try {
-            List<LiveSourceFinder.Candidate> candidates = liveFinder.discover(
+            List<LiveSourceFinder.Candidate> candidates = liveFinder.discoverAndSave(
                     includeGithub, new LiveSourceFinder.Progress() {
                         @Override
                         public void onStage(String message) {
@@ -738,20 +767,38 @@ public final class AutoSourceManager {
                 LOG.w("直播找源：本轮未找到可解析的直播源，保留当前地址");
                 return;
             }
-            LiveSourceFinder.Candidate best = candidates.get(0);
-            String remoteUrl = best.getUrl() == null ? "" : best.getUrl().trim();
-            if (LiveSourceStore.write(appContext, best.getName(), remoteUrl)) {
-                String localUrl = LiveSourceStore.urlFor(remoteUrl);
-                Hawk.put(HawkConfig.LIVE_API_URL, localUrl);
-                EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE));
-                LOG.i("直播找源已应用：" + best.getName() + "（" + best.getChannels() + " 条线路）");
+            LiveSourceFinder.Candidate saved = null;
+            for (LiveSourceFinder.Candidate candidate : candidates) {
+                if (candidate.isSaved()) {
+                    saved = candidate;
+                    break;
+                }
             }
+            if (saved == null) return;
+            final LiveSourceFinder.Candidate best = saved;
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    // 查找期间用户可能已切换源，只允许修复仍未改变的旧配置。
+                    if (revision != liveSelectionRevision.get()
+                            || !sameLiveUrl(current, Hawk.get(HawkConfig.LIVE_API_URL, ""))) {
+                        return;
+                    }
+                    if (selectLiveUrl(best.getLocalUrl())) {
+                        LOG.i("直播找源已应用：" + best.getName());
+                    }
+                }
+            });
         } catch (Throwable t) {
             LOG.e("直播找源异常，保留当前地址", t);
         } finally {
             liveStage = null;
             notifyState();
         }
+    }
+
+    private static boolean sameLiveUrl(String a, String b) {
+        return (a == null ? "" : a.trim()).equals(b == null ? "" : b.trim());
     }
 
     static boolean shouldAutoApplyLiveSource(String liveUrl, String pointApiUrl) {

@@ -80,7 +80,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:padding="@dimen/vs_10"
-        android:text="首次进入只显示本地列表；点击“查找可用源”后才会联网抽检"
+        android:text="查找通过后自动保存；退出重进仍保留，切换本地源无需联网"
         android:textColor="@color/dialog_text_secondary"
         android:textSize="@dimen/ts_18" />
 </LinearLayout>

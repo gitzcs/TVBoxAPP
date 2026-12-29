@@ -67,6 +67,8 @@ import com.hjq.permissions.Permission;
 import com.hjq.permissions.XXPermissions;
 
 import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
@@ -951,6 +953,25 @@ public class ModelSettingFragment extends BaseLazyFragment {
             return home.displayName();
         }
         return Hawk.get(HawkConfig.API_URL, "");
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        EventBus.getDefault().register(this);
+    }
+
+    @Override
+    public void onStop() {
+        EventBus.getDefault().unregister(this);
+        super.onStop();
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onLiveSourceChanged(RefreshEvent event) {
+        if (event.type == RefreshEvent.TYPE_LIVE_API_URL_CHANGE) {
+            refreshLiveSourceText();
+        }
     }
 
     @Override

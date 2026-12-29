@@ -131,6 +131,17 @@ public final class LiveSourceFinder {
             return isSaved() ? localUrl : url;
         }
 
+        /** 配置可能保存原地址或本地地址，两者都指向同一条直播源。 */
+        public boolean matchesUrl(String currentUrl) {
+            String current = currentUrl == null ? "" : currentUrl.trim();
+            if (current.isEmpty()) return false;
+            if (current.equals(getVisitUrl())) return true;
+            String remote = url == null ? "" : url.trim();
+            return (remote.startsWith("http://") || remote.startsWith("https://"))
+                    && (current.equals(remote)
+                    || current.equals(LiveSourceStore.urlFor(remote)));
+        }
+
         /** 用已保存到本地的直播表构造列表项，不触发网络。 */
         public static Candidate saved(String name, String remoteUrl, String localUrl,
                                      int channels, int verifiedStreams,
@@ -264,6 +275,16 @@ public final class LiveSourceFinder {
     }
 
     public List<Candidate> discover(boolean includeGithub, Progress progress) {
+        return discover(includeGithub, progress, false);
+    }
+
+    /** 与点播找源一致，逐条保存验证结果；完成后可直接从本地列表切换。 */
+    public List<Candidate> discoverAndSave(boolean includeGithub, Progress progress) {
+        return discover(includeGithub, progress, true);
+    }
+
+    private List<Candidate> discover(boolean includeGithub, Progress progress,
+                                     boolean saveSources) {
         Map<String, String> sources = new LinkedHashMap<>();
         for (LiveSourceIndex.Entry entry : index.getSources()) {
             addUnique(sources, entry.getUrl(), entry.getName());
@@ -282,7 +303,8 @@ public final class LiveSourceFinder {
             done++;
             stage(progress, "正在校验直播源 " + done + "/"
                     + Math.min(sources.size(), MAX_CANDIDATES) + "：" + source.getValue());
-            Candidate candidate = probe(source.getKey(), source.getValue(), sourceRank++);
+            Candidate candidate = probe(source.getKey(), source.getValue(), sourceRank++,
+                    saveSources);
             if (candidate != null) {
                 usable.add(candidate);
             }
@@ -327,6 +349,11 @@ public final class LiveSourceFinder {
     }
 
     Candidate probe(String url, String displayName, int sourceRank) {
+        return probe(url, displayName, sourceRank, false);
+    }
+
+    private Candidate probe(String url, String displayName, int sourceRank,
+                            boolean saveSource) {
         if (url == null || url.trim().isEmpty()) {
             return null;
         }
@@ -334,8 +361,11 @@ public final class LiveSourceFinder {
         if (!result.isOk()) {
             return null;
         }
+        // 入库时一次完成频道验证，直接复用结果，避免应用时再次下载和抽检。
         PlayableResult playable = evaluate(result.getData(),
-                SAMPLE_CHANNELS, MAX_VERIFIED_CHANNELS, VERIFY_TIMEOUT_MS);
+                saveSource ? MAX_PLAYLIST_CHANNELS : SAMPLE_CHANNELS,
+                saveSource ? MAX_PLAYLIST_CHANNELS : MAX_VERIFIED_CHANNELS,
+                saveSource ? PLAYLIST_VERIFY_TIMEOUT_MS : VERIFY_TIMEOUT_MS);
         if (playable.totalChannels <= 0) {
             LOG.w("直播源未解析出频道，忽略：" + url);
             return null;
@@ -346,9 +376,18 @@ public final class LiveSourceFinder {
         }
         String safeName = displayName == null || displayName.trim().isEmpty()
                 ? nameFor(url) : displayName.trim();
-        return new Candidate(safeName, url.trim(), playable.totalChannels,
+        Candidate candidate = new Candidate(safeName, url.trim(), playable.totalChannels,
                 playable.verifiedChannels, sourceRank, playable.mainlandChannels,
                 playable.preferredChannels, playable.mainlandVerifiedChannels);
+        if (saveSource && appContext != null) {
+            LiveSourceStore.SavedSource saved = LiveSourceStore.saveVerified(
+                    appContext, safeName, url.trim(), playable.groups.toString());
+            if (saved != null) {
+                return candidate.withLocalUrl(saved.getLocalUrl(), saved.getSavedAt());
+            }
+            LOG.w("直播源验证通过但保存失败：" + url);
+        }
+        return candidate;
     }
 
     /** 返回只包含已抽检可播放频道的 JSON 直播表；没有可用频道时返回 null。 */

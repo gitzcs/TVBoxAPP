@@ -110,7 +110,7 @@ public final class LiveSourceStore {
         return write(context, null, remoteUrl);
     }
 
-    public static synchronized boolean write(Context context, String name, String remoteUrl) {
+    public static boolean write(Context context, String name, String remoteUrl) {
         String safeRemoteUrl = remoteUrl == null ? "" : remoteUrl.trim();
         if (!safeRemoteUrl.startsWith("http")) {
             return false;
@@ -118,17 +118,28 @@ public final class LiveSourceStore {
         FinderResult result = GithubMirrorFetcher.fetchText(safeRemoteUrl, 12);
         String playable = result.isOk()
                 ? LiveSourceFinder.buildPlayablePlaylist(result.getData()) : null;
-        if (playable == null) {
-            return false;
+        return saveVerified(context, name, safeRemoteUrl, playable) != null;
+    }
+
+    /** 保存已经验证过的频道表，无网络请求；查找过程每完成一条即可入库。 */
+    public static synchronized SavedSource saveVerified(Context context, String name,
+                                                        String remoteUrl, String playable) {
+        String safeRemoteUrl = remoteUrl == null ? "" : remoteUrl.trim();
+        if ((!safeRemoteUrl.startsWith("http://")
+                && !safeRemoteUrl.startsWith("https://")) || playable == null) {
+            return null;
         }
+        LiveSourceFinder.PlaylistSummary summary =
+                LiveSourceFinder.summarizePlaylist(playable);
+        if (summary.getChannels() <= 0) return null;
         String localUrl = urlFor(safeRemoteUrl);
         File file = fileFor(context, localUrl);
         if (file == null) {
-            return false;
+            return null;
         }
         File dir = file.getParentFile();
         if (dir != null && !dir.exists() && !dir.mkdirs()) {
-            return false;
+            return null;
         }
         File tmp = new File(dir, file.getName() + ".tmp");
         FileOutputStream out = null;
@@ -139,29 +150,27 @@ public final class LiveSourceStore {
         } catch (IOException ignored) {
             close(out);
             tmp.delete();
-            return false;
+            return null;
         }
         close(out);
         if (!tmp.renameTo(file)) {
             if (file.exists() && !file.delete()) {
                 tmp.delete();
-                return false;
+                return null;
             }
             if (!tmp.renameTo(file)) {
                 tmp.delete();
-                return false;
+                return null;
             }
         }
         if (!file.isFile()) {
-            return false;
+            return null;
         }
         String safeName = name == null || name.trim().isEmpty()
                 ? findBuiltInName(context, safeRemoteUrl) : name.trim();
-        LiveSourceFinder.PlaylistSummary summary =
-                LiveSourceFinder.summarizePlaylist(playable);
-        recordSaved(context, safeName, safeRemoteUrl,
+        SavedSource saved = new SavedSource(safeName, safeRemoteUrl,
                 localUrl, summary, System.currentTimeMillis());
-        return true;
+        return recordSaved(context, saved) ? saved : null;
     }
 
     public static String read(Context context, String url) {
@@ -268,20 +277,17 @@ public final class LiveSourceStore {
         return "";
     }
 
-    private static void recordSaved(Context context, String name, String remoteUrl,
-                                    String localUrl,
-                                    LiveSourceFinder.PlaylistSummary summary,
-                                    long savedAt) {
+    private static boolean recordSaved(Context context, SavedSource source) {
         List<SavedSource> saved = readSavedIndex(context);
         for (int i = saved.size() - 1; i >= 0; i--) {
             SavedSource item = saved.get(i);
-            if (item != null && (localUrl.equals(item.getLocalUrl())
-                    || remoteUrl.equals(item.getRemoteUrl()))) {
+            if (item != null && (source.getLocalUrl().equals(item.getLocalUrl())
+                    || source.getRemoteUrl().equals(item.getRemoteUrl()))) {
                 saved.remove(i);
             }
         }
-        saved.add(0, new SavedSource(name, remoteUrl, localUrl, summary, savedAt));
-        writeSavedIndex(context, saved);
+        saved.add(0, source);
+        return writeSavedIndex(context, saved);
     }
 
     private static List<SavedSource> readSavedIndex(Context context) {
@@ -310,11 +316,11 @@ public final class LiveSourceStore {
         }
     }
 
-    private static void writeSavedIndex(Context context,
+    private static boolean writeSavedIndex(Context context,
                                        List<SavedSource> saved) {
         File dir = finderDir(context);
         if (dir != null && !dir.exists() && !dir.mkdirs()) {
-            return;
+            return false;
         }
         File file = new File(dir, INDEX_FILE);
         File tmp = new File(dir, INDEX_FILE + ".tmp");
@@ -326,18 +332,20 @@ public final class LiveSourceStore {
         } catch (IOException ignored) {
             close(out);
             tmp.delete();
-            return;
+            return false;
         }
         close(out);
         if (!tmp.renameTo(file)) {
             if (file.exists() && !file.delete()) {
                 tmp.delete();
-                return;
+                return false;
             }
             if (!tmp.renameTo(file)) {
                 tmp.delete();
+                return false;
             }
         }
+        return true;
     }
 
     private static String findBuiltInName(Context context, String remoteUrl) {

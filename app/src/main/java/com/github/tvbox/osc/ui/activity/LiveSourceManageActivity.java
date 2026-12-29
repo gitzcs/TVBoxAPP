@@ -8,6 +8,7 @@ import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.chad.library.adapter.base.BaseViewHolder;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.base.BaseActivity;
+import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.finder.AutoSourceManager;
 import com.github.tvbox.osc.finder.LiveSourceFinder;
 import com.github.tvbox.osc.finder.LiveSourceStore;
@@ -16,6 +17,10 @@ import com.github.tvbox.osc.util.HawkConfig;
 import com.owen.tvrecyclerview.widget.TvRecyclerView;
 import com.owen.tvrecyclerview.widget.V7LinearLayoutManager;
 import com.orhanobut.hawk.Hawk;
+
+import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,6 +41,7 @@ public class LiveSourceManageActivity extends BaseActivity {
     private TextView btnRefresh;
     private boolean refreshing;
     private boolean applying;
+    private String currentLiveUrl = "";
 
     @Override
     protected int getLayoutResID() {
@@ -48,6 +54,7 @@ public class LiveSourceManageActivity extends BaseActivity {
         btnRefresh = findViewById(R.id.btnRefreshLiveSource);
         sourceList = findViewById(R.id.liveSourceList);
         sourceList.setLayoutManager(new V7LinearLayoutManager(this, 1, false));
+        sourceList.setMemoryFocus(true);
         adapter = new LiveSourceAdapter(new ArrayList<LiveSourceFinder.Candidate>());
         sourceList.setAdapter(adapter);
         adapter.setOnItemClickListener(new BaseQuickAdapter.OnItemClickListener() {
@@ -80,24 +87,62 @@ public class LiveSourceManageActivity extends BaseActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        EventBus.getDefault().register(this);
+    }
+
+    @Override
+    protected void onStop() {
+        EventBus.getDefault().unregister(this);
+        super.onStop();
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onLiveSourceChanged(RefreshEvent event) {
+        if (event.type == RefreshEvent.TYPE_LIVE_API_URL_CHANGE) {
+            refreshCurrentSource();
+        }
+    }
+
+    private void refreshCurrentSource() {
+        currentLiveUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (!refreshing && adapter != null) {
             showSavedSources();
+        } else {
+            refreshCurrentSource();
         }
     }
 
     /** 零网络：只读取 files/finder 下已经保存并验证过的直播表。 */
     private void showSavedSources() {
         List<LiveSourceFinder.Candidate> items = savedCandidates();
-        adapter.setNewData(items);
+        showSources(items, selectedSourceUrl());
         if (items.isEmpty()) {
             tvInfo.setText("暂无本地保存的直播源，可点击“查找可用源”或“手动添加”");
         } else {
             tvInfo.setText("已加载 " + items.size()
                     + " 个本地保存的直播源，点击一项即可切换");
         }
-        postListFocus();
+    }
+
+    private String selectedSourceUrl() {
+        int position = sourceList.getSelectedPosition();
+        if (position < 0 || position >= adapter.getData().size()) return currentLiveUrl;
+        LiveSourceFinder.Candidate item = adapter.getItem(position);
+        return item == null ? currentLiveUrl : item.getVisitUrl();
+    }
+
+    private void showSources(List<LiveSourceFinder.Candidate> items, String focusUrl) {
+        currentLiveUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        adapter.setNewData(items);
+        postListFocus(focusUrl);
     }
 
     private List<LiveSourceFinder.Candidate> savedCandidates() {
@@ -110,11 +155,6 @@ public class LiveSourceManageActivity extends BaseActivity {
             @Override
             public int compare(LiveSourceFinder.Candidate a,
                                LiveSourceFinder.Candidate b) {
-                boolean currentA = isCurrent(a);
-                boolean currentB = isCurrent(b);
-                if (currentA != currentB) {
-                    return currentA ? -1 : 1;
-                }
                 return Long.compare(b.getSavedAt(), a.getSavedAt());
             }
         });
@@ -125,11 +165,12 @@ public class LiveSourceManageActivity extends BaseActivity {
         if (refreshing) return;
         refreshing = true;
         setRefreshingUi(true);
-        tvInfo.setText("正在查找并抽检直播源；本地列表会保留到查找完成");
+        tvInfo.setText("正在查找、验证并保存直播源；已有源仍可切换");
         AutoSourceManager.get(this).discoverLiveAsync(true,
                 new AutoSourceManager.LiveDiscoverCallback() {
                     @Override
                     public void onDone(List<LiveSourceFinder.Candidate> candidates, String error) {
+                        if (isFinishing() || isDestroyed()) return;
                         refreshing = false;
                         setRefreshingUi(false);
                         if (error != null) {
@@ -144,10 +185,15 @@ public class LiveSourceManageActivity extends BaseActivity {
                         }
                         List<LiveSourceFinder.Candidate> merged =
                                 mergeWithSaved(candidates);
-                        adapter.setNewData(merged);
-                        tvInfo.setText("本地已保存与在线抽检共 " + merged.size()
-                                + " 项，点击即可应用");
-                        postListFocus();
+                        showSources(merged, selectedSourceUrl());
+                        int saved = 0;
+                        for (LiveSourceFinder.Candidate item : merged) {
+                            if (item.isSaved()) saved++;
+                        }
+                        tvInfo.setText("查找完成，本地已保存 " + saved + " 个源"
+                                + (saved < merged.size() ? "，另有 "
+                                + (merged.size() - saved) + " 个未保存，可点击重试"
+                                : "，点击即可切换"));
                     }
                 });
     }
@@ -198,11 +244,6 @@ public class LiveSourceManageActivity extends BaseActivity {
             @Override
             public int compare(LiveSourceFinder.Candidate a,
                                LiveSourceFinder.Candidate b) {
-                boolean currentA = isCurrent(a);
-                boolean currentB = isCurrent(b);
-                if (currentA != currentB) {
-                    return currentA ? -1 : 1;
-                }
                 if (a.isSaved() != b.isSaved()) {
                     return a.isSaved() ? -1 : 1;
                 }
@@ -221,7 +262,7 @@ public class LiveSourceManageActivity extends BaseActivity {
             applying = true;
             tvInfo.setText("正在切换到本地保存的直播源：" + item.getName());
             AutoSourceManager.get(this).useSavedLiveAsync(item.getLocalUrl(),
-                    applyCallback());
+                    applyCallback(item.getVisitUrl()));
         } else {
             applyLiveSource(item.getUrl(), item.getName());
         }
@@ -231,19 +272,20 @@ public class LiveSourceManageActivity extends BaseActivity {
         if (applying) return;
         applying = true;
         tvInfo.setText("正在验证并应用：" + name);
-        AutoSourceManager.get(this).useLiveAsync(url, name, applyCallback());
+        AutoSourceManager.get(this).useLiveAsync(url, name, applyCallback(url));
     }
 
-    private AutoSourceManager.LiveUseCallback applyCallback() {
+    private AutoSourceManager.LiveUseCallback applyCallback(final String selectedUrl) {
         return new AutoSourceManager.LiveUseCallback() {
             @Override
             public void onDone(boolean ok, String message) {
                 applying = false;
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
                 Toast.makeText(LiveSourceManageActivity.this, message,
                         Toast.LENGTH_SHORT).show();
                 if (ok) {
-                    showSavedSources();
+                    // 保留尚未保存的查找结果，按源身份恢复焦点，切换不再把当前项移到首行。
+                    showSources(mergeWithSaved(new ArrayList<>(adapter.getData())), selectedUrl);
                 }
                 tvInfo.setText(message);
             }
@@ -256,29 +298,24 @@ public class LiveSourceManageActivity extends BaseActivity {
     }
 
     private boolean isCurrent(LiveSourceFinder.Candidate item) {
-        String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
-        if (current == null || current.isEmpty()) {
-            return false;
-        }
-        if (current.equals(item.getVisitUrl())) {
-            return true;
-        }
-        if (item.getUrl().startsWith("http") && current.equals(item.getUrl())) {
-            return true;
-        }
-        return item.getUrl().startsWith("http")
-                && current.equals(LiveSourceStore.urlFor(item.getUrl()));
+        return item.matchesUrl(currentLiveUrl);
     }
 
-    private void postListFocus() {
+    private void postListFocus(final String focusUrl) {
         sourceList.post(new Runnable() {
             @Override
             public void run() {
+                if (isFinishing() || isDestroyed()) return;
                 if (adapter.getItemCount() > 0) {
-                    if (sourceList.getSelectedPosition() < 0) {
-                        sourceList.setSelectedPosition(0);
+                    int selected = 0;
+                    for (int i = 0; i < adapter.getData().size(); i++) {
+                        if (adapter.getData().get(i).matchesUrl(focusUrl)) {
+                            selected = i;
+                            break;
+                        }
                     }
-                    sourceList.requestDefaultFocus();
+                    sourceList.setSelectedPosition(selected);
+                    sourceList.setSelection(selected);
                 } else {
                     btnRefresh.requestFocus();
                 }
