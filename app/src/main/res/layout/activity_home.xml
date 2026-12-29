@@ -29,6 +29,9 @@
             android:focusable="false"
             android:focusableInTouchMode="false"
             android:gravity="left|center_vertical"
+            android:maxWidth="@dimen/vs_240"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="@string/app_name"
             android:textAlignment="gravity"
             android:textColor="@android:color/white"
@@ -46,7 +49,7 @@
             android:gravity="center"
             android:nextFocusDown="@id/mGridView"
             android:nextFocusLeft="@id/tvVipParse"
-            android:nextFocusRight="@id/tvVipParse"
+            android:nextFocusRight="@id/tvHideSource"
             android:nextFocusUp="@id/tvVipParse"
             android:orientation="horizontal"
             android:paddingLeft="@dimen/vs_15"
@@ -72,6 +75,25 @@
                 android:textSize="@dimen/ts_26"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvHideSource"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="@dimen/vs_15"
+            android:background="@drawable/shape_vip_parse_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:nextFocusLeft="@id/tvVipParse"
+            android:nextFocusRight="@id/tvHideSource"
+            android:nextFocusDown="@id/mGridView"
+            android:paddingLeft="@dimen/vs_15"
+            android:paddingRight="@dimen/vs_15"
+            android:text="隐藏站点"
+            android:textColor="@color/on_accent"
+            android:textSize="@dimen/ts_26"
+            android:textStyle="bold" />
 
         <View
             android:layout_width="@dimen/vs_0"
@@ -104,6 +126,21 @@
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintRight_toRightOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/topLayout">
+
+        <TextView
+            android:id="@+id/hiddenSourcesEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="@dimen/vs_50"
+            android:layout_marginRight="@dimen/vs_50"
+            android:background="@drawable/button_danmu_setting"
+            android:focusable="true"
+            android:gravity="center"
+            android:padding="@dimen/vs_15"
+            android:text="所有站点均已隐藏 · 前往设置的18+管理恢复"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_24"
+            android:visibility="gone" />
 
         <com.owen.tvrecyclerview.widget.TvRecyclerView
             android:id="@+id/mGridView"

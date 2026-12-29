@@ -53,6 +53,8 @@ import com.github.tvbox.osc.ui.tv.widget.FixedSpeedScroller;
 import com.github.tvbox.osc.ui.tv.widget.NoScrollViewPager;
 import com.github.tvbox.osc.ui.tv.widget.ViewObj;
 import com.github.tvbox.osc.util.AdultFilter;
+import com.github.tvbox.osc.util.SourceVisibility;
+import com.github.tvbox.osc.ui.dialog.SourceVisibilityDialog;
 import com.github.tvbox.osc.util.AppManager;
 import com.github.tvbox.osc.util.ConfigManager;
 import com.github.tvbox.osc.util.DefaultConfig;
@@ -92,6 +94,7 @@ public class HomeActivity extends BaseActivity {
     private TextView tvDate;
     private TextView tvName;
     private View tvVipParse;
+    private View tvHideSource;
     private TvRecyclerView mGridView;
     private NoScrollViewPager mViewPager;
     private SourceViewModel sourceViewModel;
@@ -110,6 +113,7 @@ public class HomeActivity extends BaseActivity {
     private boolean homeSortLoading = false;
     private boolean refreshHomeRec = false;
     private final Set<String> attemptedConfigIds = new LinkedHashSet<>();
+    private boolean hiddenConfigFallback = false;
     private final Handler mHandler = new Handler();
     private long mExitTime = 0;
     private boolean eventBusRegistered = false;
@@ -181,6 +185,12 @@ public class HomeActivity extends BaseActivity {
         this.topLayout = findViewById(R.id.topLayout);
         this.tvDate = findViewById(R.id.tvDate);
         this.tvName = findViewById(R.id.tvName);
+        this.tvHideSource = findViewById(R.id.tvHideSource);
+        this.tvHideSource.setOnClickListener(v -> SourceVisibilityDialog.confirmHide(
+                this, ApiConfig.get().getHomeSourceBean(), null));
+        this.tvHideSource.setOnKeyListener((v, code, event) -> event.getAction() == KeyEvent.ACTION_DOWN
+                && code == KeyEvent.KEYCODE_DPAD_DOWN && focusCurrentSortTab());
+        findViewById(R.id.hiddenSourcesEmpty).setOnClickListener(v -> jumpActivity(SettingActivity.class));
         this.tvVipParse = findViewById(R.id.tvVipParse);
         if (this.tvVipParse != null) {
             this.tvVipParse.setOnClickListener(new View.OnClickListener() {
@@ -387,6 +397,10 @@ public class HomeActivity extends BaseActivity {
                 if (absXml != null && absXml.sourceKey != null && loadingSourceKey != null && !loadingSourceKey.equals(absXml.sourceKey)) {
                     return;
                 }
+                if (absXml != null && !SourceVisibility.isVisible(ApiConfig.get().getSource(absXml.sourceKey))) {
+                    reloadHomeForVisibility();
+                    return;
+                }
                 // 正在显示的源重新加载却没拿到内容（刷新、开关变化触发的，一般是请求失败）：
                 // 保留当前页面，留到下次刷新再生效。内容全是被 18+ 过滤掉的算正常结果，不在此列
                 if (homeSortLoading && !hasHomeContent(absXml) && isDisplayedSource(absXml)
@@ -418,7 +432,7 @@ public class HomeActivity extends BaseActivity {
                 initViewPager(absXml);
                 updateHomeRec(absXml);
                 if (adultFilteredOut) {
-                    Toast.makeText(mContext, "该视频源的内容均为 18+，已按设置过滤", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(mContext, "该视频站点的内容均为 18+，已按设置过滤", Toast.LENGTH_SHORT).show();
                 }
                 if (home != null && home.getName() != null && !home.getName().isEmpty()) tvName.setText(home.getName());
                 tvName.clearAnimation();
@@ -429,6 +443,10 @@ public class HomeActivity extends BaseActivity {
                 previousHomeSource = null;
                 randomHomeActive = false;
                 randomHomeRetryCount = 0;
+                if (hasHomeContent(absXml)) {
+                    attemptedConfigIds.clear();
+                    hiddenConfigFallback = false;
+                }
             }
         });
     }
@@ -453,6 +471,12 @@ public class HomeActivity extends BaseActivity {
             return;
         }
         emptyConfigHome = false;
+        if (dataInitOk && !ApiConfig.get().getSourceBeanList().isEmpty()
+                && ApiConfig.get().getHomeSourceBean().getKey().isEmpty()) {
+            jarInitOk = true;
+            handleNoVisibleSites();
+            return;
+        }
         if (dataInitOk && jarInitOk) {
             loadHomeSort(false);
             if (hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
@@ -579,8 +603,22 @@ public class HomeActivity extends BaseActivity {
     }
 
     private boolean switchToNextConfigAfterFailure() {
+        return switchToAvailableConfig(false);
+    }
+
+    private void handleNoVisibleSites() {
+        hiddenConfigFallback = true;
+        if (!switchToAvailableConfig(true)) showHiddenSourcesHome();
+    }
+
+    private boolean switchToAvailableConfig(boolean allSitesHidden) {
         recordCurrentConfigAttempt();
-        for (ConfigBean candidate : ConfigManager.getEnabledConfigs()) {
+        ConfigBean current = ConfigManager.findConfigByUrl(Hawk.get(HawkConfig.API_URL, ""));
+        List<ConfigBean> candidates = hiddenConfigFallback
+                ? ConfigManager.previousConfigCandidates(ConfigManager.getConfigs(),
+                        current == null ? null : current.id, attemptedConfigIds)
+                : ConfigManager.getEnabledConfigs();
+        for (ConfigBean candidate : candidates) {
             if (candidate == null || candidate.id == null || candidate.id.isEmpty()
                     || attemptedConfigIds.contains(candidate.id)) {
                 continue;
@@ -595,10 +633,15 @@ public class HomeActivity extends BaseActivity {
             loadingSourceKey = null;
             previousHomeName = null;
             previousHomeSource = null;
+            displayedSourceKey = null;
+            randomHomeActive = false;
+            UserFragment.updateHomeRecommendations(new ArrayList<Movie.Video>());
+            clearHomePages();
             dismissConfigErrorDialog();
             showLoading();
-            LOG.i("首页配置加载失败，自动切换配置：" + candidate.displayName());
-            Toast.makeText(this, "当前源加载失败，切换到：" + candidate.displayName(),
+            String reason = allSitesHidden ? "当前配置的站点均已隐藏" : "当前视频源加载失败";
+            LOG.i(reason + "，自动切换配置：" + candidate.displayName());
+            Toast.makeText(this, reason + "，切换到：" + candidate.displayName(),
                     Toast.LENGTH_SHORT).show();
             mHandler.post(new Runnable() {
                 @Override
@@ -663,6 +706,7 @@ public class HomeActivity extends BaseActivity {
 
     /** 首次安装或无任何可用源配置时，直接显示空主页，不弹出「所有配置均加载失败」提示。 */
     private void showNoConfigHome() {
+        tvHideSource.setEnabled(false);
         emptyConfigHome = true;
         attemptedConfigIds.clear();
         dataInitOk = false;
@@ -721,6 +765,12 @@ public class HomeActivity extends BaseActivity {
 
     private void loadHomeSort(boolean keepCurrentContent) {
         SourceBean home = ApiConfig.get().getHomeSourceBean();
+        if (home.getKey().isEmpty() && !ApiConfig.get().getSourceBeanList().isEmpty()) {
+            handleNoVisibleSites();
+            return;
+        }
+        findViewById(R.id.hiddenSourcesEmpty).setVisibility(View.GONE);
+        tvHideSource.setEnabled(!home.getKey().isEmpty());
         homeSortLoading = keepCurrentContent;
         if (keepCurrentContent && home != null && home.getName() != null && !home.getName().isEmpty()) {
             previousHomeName = tvName.getText() == null ? null : tvName.getText().toString();
@@ -924,8 +974,16 @@ public class HomeActivity extends BaseActivity {
             if (currentView != null) {
                 showFilterIcon((int) event.obj);
             }
+        } else if (event.type == RefreshEvent.TYPE_SOURCE_VISIBILITY_CHANGE) {
+            attemptedConfigIds.clear();
+            hiddenConfigFallback = false;
+            reloadHomeForVisibility();
         } else if (event.type == RefreshEvent.TYPE_ADULT_FILTER_CHANGE) {
-            reloadHomeForAdultFilter();
+            attemptedConfigIds.clear();
+            hiddenConfigFallback = false;
+            SourceBean displayed = ApiConfig.get().getSource(displayedSourceKey);
+            if (!SourceVisibility.isVisible(displayed)) reloadHomeForVisibility();
+            else reloadHomeForAdultFilter();
         } else if (event.type == RefreshEvent.TYPE_HOME_SOURCE_CHANGE) {
             SourceViewModel.clearRuntimeCache();
             refreshHome(true);
@@ -984,6 +1042,10 @@ public class HomeActivity extends BaseActivity {
 
     private void setVipParseFocusEnabled(boolean enabled) {
         if (tvVipParse == null) return;
+        tvHideSource.setVisibility(enabled ? View.VISIBLE : View.INVISIBLE);
+        tvHideSource.setFocusable(enabled);
+        tvHideSource.setClickable(enabled);
+        if (!enabled && tvHideSource.hasFocus() && sortFocusView != null) sortFocusView.requestFocus();
         tvVipParse.setVisibility(enabled ? View.VISIBLE : View.INVISIBLE);
         tvVipParse.setFocusable(enabled);
         tvVipParse.setClickable(enabled);
@@ -1078,53 +1140,18 @@ public class HomeActivity extends BaseActivity {
         }
     }
 
-    private SelectDialog<SourceBean> mSiteSwitchDialog;
+    private SourceVisibilityDialog mSiteSwitchDialog;
 
     void showSiteSwitch() {
         if (isActivityUnavailable()) return;
-        // 过滤 18+ 时，成人源（名字明显的、或加载过后判定为整站成人的）不再列出来
-        List<SourceBean> sites = AdultFilter.withoutAdultSources(ApiConfig.get().getSwitchSourceBeanList());
-        if (sites.isEmpty()) return;
-        int select = sites.indexOf(ApiConfig.get().getHomeSourceBean());
-        if (select < 0 || select >= sites.size()) select = 0;
-        if (mSiteSwitchDialog == null) {
-            mSiteSwitchDialog = new SelectDialog<>(HomeActivity.this);
-            TvRecyclerView tvRecyclerView = mSiteSwitchDialog.findViewById(R.id.list);
-            // 根据 sites 数量动态计算列数
-            int spanCount = (int) Math.floor(sites.size() / 20.0);
-            spanCount = Math.min(spanCount, 2);
-            tvRecyclerView.setLayoutManager(new V7GridLayoutManager(mSiteSwitchDialog.getContext(), spanCount + 1));
-            // 设置对话框宽度
-            ConstraintLayout cl_root = mSiteSwitchDialog.findViewById(R.id.cl_root);
-            ViewGroup.LayoutParams clp = cl_root.getLayoutParams();
-            clp.width = AutoSizeUtils.mm2px(mSiteSwitchDialog.getContext(), 380 + 200 * spanCount);
-            mSiteSwitchDialog.setTip("请选择首页数据源");
-        }
-        mSiteSwitchDialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<SourceBean>() {
-            @Override
-            public void click(SourceBean value, int pos) {
-                dismissSiteSwitchDialog();
-                previousHomeSource = ApiConfig.get().getHomeSourceBean();
-                randomHomeActive = false;
-                ApiConfig.get().setSourceBean(value);
-                refreshHome(false);
-            }
-            @Override
-            public String getDisplay(SourceBean val) {
-                return val.getName();
-            }
-        }, new DiffUtil.ItemCallback<SourceBean>() {
-            @Override
-            public boolean areItemsTheSame(@NonNull SourceBean oldItem, @NonNull SourceBean newItem) {
-                return oldItem == newItem;
-            }
-            @Override
-            public boolean areContentsTheSame(@NonNull SourceBean oldItem, @NonNull SourceBean newItem) {
-                return oldItem.getKey().equals(newItem.getKey());
-            }
-        }, sites, select);
-        if (!mSiteSwitchDialog.isShowing())
-            mSiteSwitchDialog.show();
+        dismissSiteSwitchDialog();
+        mSiteSwitchDialog = new SourceVisibilityDialog(this, value -> {
+            previousHomeSource = ApiConfig.get().getHomeSourceBean();
+            randomHomeActive = false;
+            ApiConfig.get().setSourceBean(value);
+            refreshHome(false);
+        });
+        mSiteSwitchDialog.show();
     }
 
     private void refreshHome()
@@ -1155,6 +1182,35 @@ public class HomeActivity extends BaseActivity {
      * （不联网，按新开关重新过滤），没有可用结果才重新请求。
      * 不走带缓存重启首页的那条路：重启会丢掉自动合并的源列表，把用户当前的源换掉。
      */
+    private void reloadHomeForVisibility() {
+        if (isActivityUnavailable()) return;
+        previousHomeSource = null;
+        previousHomeName = null;
+        displayedSourceKey = null;
+        randomHomeActive = false;
+        UserFragment.updateHomeRecommendations(new ArrayList<Movie.Video>());
+        clearHomePages();
+        loadHomeSort(false);
+    }
+
+    private void showHiddenSourcesHome() {
+        homeSortLoading = false;
+        loadingSourceKey = null;
+        previousHomeSource = null;
+        previousHomeName = null;
+        displayedSourceKey = null;
+        randomHomeActive = false;
+        showSuccess();
+        clearHomePages();
+        sortAdapter.setNewData(DefaultConfig.adjustSort("", new ArrayList<>(), true));
+        initViewPager(null);
+        tvName.clearAnimation();
+        tvName.setText("无可见站点");
+        tvHideSource.setEnabled(false);
+        changeTop(false);
+        findViewById(R.id.hiddenSourcesEmpty).setVisibility(View.VISIBLE);
+    }
+
     private void reloadHomeForAdultFilter() {
         if (isActivityUnavailable()) {
             return;
@@ -1261,7 +1317,7 @@ public class HomeActivity extends BaseActivity {
         SourceBean current = ApiConfig.get().getHomeSourceBean();
         SourceBean next = ApiConfig.get().getRandomDirectSourceBean(current == null ? null : current.getKey());
         if (next == null) {
-            Toast.makeText(this, "没有可随机切换的视频源", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "没有可随机切换的站点", Toast.LENGTH_SHORT).show();
             return;
         }
         LOG.i("随机切换主页源：" + (current == null ? "无" : current.getName()) + " → " + next.getName());
@@ -1311,10 +1367,10 @@ public class HomeActivity extends BaseActivity {
         homeSortLoading = false;
         loadingSourceKey = null;
         tvName.clearAnimation();
-        if (previousHomeSource != null) {
+        if (SourceVisibility.isVisible(previousHomeSource)) {
             ApiConfig.get().setSourceBean(previousHomeSource);
         }
-        if (previousHomeName != null && !previousHomeName.isEmpty()) {
+        if (SourceVisibility.isVisible(previousHomeSource) && previousHomeName != null && !previousHomeName.isEmpty()) {
             tvName.setText(previousHomeName);
         }
         previousHomeSource = null;

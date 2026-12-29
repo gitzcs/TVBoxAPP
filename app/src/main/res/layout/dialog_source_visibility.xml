@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="@dimen/vs_720"
+    android:layout_height="wrap_content"
+    android:background="@drawable/shape_danmu_setting_bg"
+    android:orientation="vertical"
+    android:padding="@dimen/vs_20">
+
+    <TextView
+        android:id="@+id/sourceDialogTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/dialog_text_primary"
+        android:textSize="@dimen/ts_26"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/sourceDialogTip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/vs_10"
+        android:textColor="@color/dialog_text_primary"
+        android:textSize="@dimen/ts_20" />
+
+    <TextView
+        android:id="@+id/sourceDialogManage"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/vs_50"
+        android:layout_marginTop="@dimen/vs_10"
+        android:background="@drawable/button_danmu_setting"
+        android:focusable="true"
+        android:gravity="center"
+        android:text="18+管理"
+        android:textColor="@color/dialog_text_primary"
+        android:textSize="@dimen/ts_22" />
+
+    <TextView
+        android:id="@+id/sourceDialogEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="@dimen/vs_20"
+        android:textColor="@color/dialog_text_primary"
+        android:textSize="@dimen/ts_22" />
+
+    <com.owen.tvrecyclerview.widget.TvRecyclerView
+        android:id="@+id/sourceDialogList"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/vs_300"
+        android:layout_marginTop="@dimen/vs_10"
+        app:tv_layoutManager="V7LinearLayoutManager"
+        app:tv_verticalSpacingWithMargins="@dimen/vs_10" />
+</LinearLayout>

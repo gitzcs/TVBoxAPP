@@ -5,6 +5,7 @@ import com.orhanobut.hawk.Hawk;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 多配置地址管理器：新增 / 编辑 / 删除 / 启停 / 设主页源 / 旧配置迁移。
@@ -166,6 +167,31 @@ public class ConfigManager {
                     break;
                 }
             }
+        }
+        return out;
+    }
+
+    /** 站点全部隐藏时，从当前配置的上一项向前循环查找；每轮只尝试一次。 */
+    public static List<ConfigBean> previousConfigCandidates(List<ConfigBean> configs,
+            String currentId, Set<String> attemptedIds) {
+        List<ConfigBean> out = new ArrayList<>();
+        if (configs == null || configs.isEmpty()) return out;
+        int currentIndex = configs.size();
+        for (int i = 0; i < configs.size(); i++) {
+            ConfigBean config = configs.get(i);
+            if (config != null && currentId != null && currentId.equals(config.id)) {
+                currentIndex = i;
+                break;
+            }
+        }
+        Set<String> included = new java.util.HashSet<>();
+        for (int offset = 1; offset <= configs.size(); offset++) {
+            ConfigBean config = configs.get((currentIndex - offset + configs.size()) % configs.size());
+            if (config == null || !config.enabled || config.id == null || config.id.isEmpty()
+                    || config.id.equals(currentId) || config.apiUrl == null || config.apiUrl.trim().isEmpty()
+                    || (attemptedIds != null && attemptedIds.contains(config.id))
+                    || !included.add(config.id)) continue;
+            out.add(config);
         }
         return out;
     }

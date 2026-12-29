@@ -4,15 +4,13 @@ import com.github.tvbox.osc.bean.AbsSortXml;
 import com.github.tvbox.osc.bean.Movie;
 import com.github.tvbox.osc.bean.MovieSort;
 import com.github.tvbox.osc.bean.SourceBean;
+import com.github.tvbox.osc.api.ApiConfig;
 import com.orhanobut.hawk.Hawk;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -136,9 +134,6 @@ public final class AdultFilter {
     /** 正常影视类目到了这个数，就不判成整站成人 */
     private static final int ADULT_SOURCE_MAX_NORMAL = 3;
 
-    /** 加载过类目并判定为整站成人的源（sourceKey），运行期内有效 */
-    private static final Set<String> adultSourceKeys = Collections.synchronizedSet(new HashSet<String>());
-
     private static boolean isEmpty(String text) {
         return text == null || text.length() == 0;
     }
@@ -235,18 +230,8 @@ public final class AdultFilter {
 
     /** 这个源是否已判定为整站成人 */
     public static boolean isAdultSource(String sourceKey) {
-        return !isEmpty(sourceKey) && adultSourceKeys.contains(sourceKey);
-    }
-
-    private static void rememberSource(String sourceKey, boolean adult) {
-        if (isEmpty(sourceKey)) {
-            return;
-        }
-        if (adult) {
-            adultSourceKeys.add(sourceKey);
-        } else {
-            adultSourceKeys.remove(sourceKey);
-        }
+        SourceVisibilityStore.Rule rule = SourceVisibility.store().rule(ApiConfig.get().getSource(sourceKey));
+        return rule != null && !rule.allowed && !rule.reason.isEmpty();
     }
 
     /**
@@ -288,27 +273,21 @@ public final class AdultFilter {
 
     /** 过滤生效时原地剔除成人视频（该源已判定为整站成人则全部剔除），返回被剔除的条数 */
     public static int filterVideos(String sourceKey, List<Movie.Video> videos) {
-        if (videos == null || videos.isEmpty() || !needFilter()) {
+        if (videos == null || videos.isEmpty()) {
             return 0;
         }
+        SourceBean source = ApiConfig.get().getSource(sourceKey);
+        if (!SourceVisibility.isVisible(source)) return filterVideosInPlace(videos, true);
+        if (!needFilter()) return 0;
         return filterVideosInPlace(videos, isAdultSource(sourceKey));
     }
 
     /**
      * 过滤生效时，从列表里去掉成人源（名字明显的，或加载过类目后判定为整站成人的）；
-     * 去掉后为空则原样返回，保证有源可切。
+     * 手动隐藏始终生效；过滤后允许为空，不再返回隐藏源兜底。
      */
     public static List<SourceBean> withoutAdultSources(List<SourceBean> sources) {
-        if (sources == null || sources.isEmpty() || !needFilter()) {
-            return sources;
-        }
-        List<SourceBean> kept = new ArrayList<>();
-        for (SourceBean bean : sources) {
-            if (bean != null && !isAdultSource(bean.getKey()) && !isAdultSourceName(bean.getName())) {
-                kept.add(bean);
-            }
-        }
-        return kept.isEmpty() ? sources : kept;
+        return SourceVisibility.store().visible(sources, needFilter());
     }
 
     /**
@@ -318,7 +297,7 @@ public final class AdultFilter {
      * 开关变化后不用清缓存。返回对象的 adultFiltered 记录被剔除的条数。
      */
     public static AbsSortXml apply(String sourceKey, String sourceName, AbsSortXml source) {
-        if (source == null || !needFilter()) {
+        if (source == null) {
             return source;
         }
         List<MovieSort.SortData> originSorts = source.classes == null ? null : source.classes.sortList;
@@ -329,8 +308,13 @@ public final class AdultFilter {
         }
         // 类目列表为空多半是接口没返回，单凭这个不下「不是成人源」的结论；名字明显的照常记下
         if (adult || hasSorts) {
-            rememberSource(sourceKey, adult);
+            SourceBean bean = ApiConfig.get().getSource(sourceKey);
+            if (bean != null) {
+                SourceVisibility.store().rememberAutomatic(bean, adult
+                        ? (isAdultSourceName(sourceName) ? SourceVisibilityStore.NAME_REASON : SourceVisibilityStore.CATEGORY_REASON) : "");
+            }
         }
+        if (!needFilter()) return source;
         boolean wholeSourceAdult = isAdultSource(sourceKey);
         List<MovieSort.SortData> sorts = filterCategories(originSorts, wholeSourceAdult);
         List<Movie.Video> originRecs = source.videoList;

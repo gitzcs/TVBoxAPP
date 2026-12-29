@@ -28,6 +28,7 @@ import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.github.catvod.crawler.JsLoader;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
+import com.github.tvbox.osc.util.SourceVisibility;
 import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.bean.AbsXml;
 import com.github.tvbox.osc.bean.Movie;
@@ -533,6 +534,7 @@ public class SearchActivity extends BaseActivity {
     }
 
     private void openSearchVideo(Movie.Video video) {
+        if (video == null || !SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) return;
         pauseSearchTasks();
         hasKeyBoard = false;
         if (TextUtils.equals("folder", video.tag)) {
@@ -810,7 +812,7 @@ public class SearchActivity extends BaseActivity {
         searchRequestList.addAll(ApiConfig.get().getDedupedSourceBeanList());
         SourceBean home = ApiConfig.get().getHomeSourceBean();
         searchRequestList.remove(home);
-        searchRequestList.add(0, home);
+        if (!home.getKey().isEmpty()) searchRequestList.add(0, home);
 
         ArrayList<SearchTask> searchTasks = new ArrayList<>();
         for (SourceBean bean : searchRequestList) {
@@ -857,6 +859,7 @@ public class SearchActivity extends BaseActivity {
     }
 
     private void addSearchResults(List<Movie.Video> data) {
+        data = SourceVisibility.visibleVideos(data);
         if (data == null || data.isEmpty()) return;
         if (searchAdapter.getData().size() > 0) {
             searchAdapter.addData(data);
@@ -880,6 +883,7 @@ public class SearchActivity extends BaseActivity {
             List<Movie.Video> exactData = new ArrayList<>();
             List<Movie.Video> highData = new ArrayList<>();
             for (Movie.Video video : absXml.movie.videoList) {
+                if (!SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) continue;
                 if (isHighMatchSearchResult(video)) {
                     highMatchVods.add(video);
                     highData.add(video);

@@ -24,6 +24,7 @@ import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.player.thirdparty.RemoteTVBox;
 import com.github.tvbox.osc.util.AdultFilter;
+import com.github.tvbox.osc.util.SourceVisibility;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -198,7 +199,7 @@ public class SourceViewModel extends ViewModel {
     /** 类目页 / 搜索结果在出口处过滤 18+ 内容；详情不过滤，避免从历史记录点开时无内容可播 */
     private void filterAdult(AbsXml data, MutableLiveData<AbsXml> result) {
         if (data == null || data.movie == null
-                || (result != listResult && result != searchResult && result != quickSearchResult)) {
+                || (result != listResult && result != searchResult && result != quickSearchResult && result != detailFallbackSearchResult)) {
             return;
         }
         AdultFilter.filterVideos(data.sourceKey, data.movie.videoList);
@@ -966,7 +967,7 @@ public class SourceViewModel extends ViewModel {
 
     private void getSearch(String sourceKey, String wd, String searchToken, MutableLiveData<AbsXml> result, String requestTag) {
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
-        if (sourceBean == null) {
+        if (!SourceVisibility.isVisible(sourceBean)) {
             postEmptySearchResult(result, sourceKey, searchToken);
             return;
         }
@@ -1078,7 +1079,7 @@ public class SourceViewModel extends ViewModel {
 
     public void getQuickSearch(String sourceKey, String wd, String searchToken) {
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
-        if (sourceBean == null) {
+        if (!SourceVisibility.isVisible(sourceBean)) {
             postEmptySearchResult(quickSearchResult, sourceKey, searchToken);
             return;
         }

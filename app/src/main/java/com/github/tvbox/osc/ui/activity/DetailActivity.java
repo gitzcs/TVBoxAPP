@@ -34,6 +34,7 @@ import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.chad.library.adapter.base.BaseViewHolder;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
+import com.github.tvbox.osc.util.SourceVisibility;
 import com.github.tvbox.osc.base.App;
 import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.bean.AbsXml;
@@ -973,6 +974,12 @@ public class DetailActivity extends BaseActivity {
                 if (detailFallbackActive && !detailFallbackLoadingCandidate) {
                     return;
                 }
+                if (detailFallbackLoadingCandidate && !SourceVisibility.isVisible(ApiConfig.get().getSource(sourceKey))) {
+                    detailFallbackLoadingCandidate = false;
+                    llLayout.removeCallbacks(detailFallbackDetailTimeout);
+                    loadNextDetailFallbackSource();
+                    return;
+                }
                 if (absXml != null && !TextUtils.isEmpty(absXml.sourceKey)
                         && !TextUtils.equals(absXml.sourceKey, sourceKey)
                         && !("push_fallback".equals(absXml.sourceKey) && "push_agent".equals(sourceKey))) {
@@ -1425,7 +1432,8 @@ public class DetailActivity extends BaseActivity {
         while (!detailFallbackCandidates.isEmpty()) {
             Movie.Video video = detailFallbackCandidates.remove(0);
             String candidateKey = getDetailFallbackKey(video.sourceKey, video.id);
-            if (isDetailFallbackSourceUsed(video.sourceKey) || !detailFallbackTriedKeys.add(candidateKey)) {
+            if (!SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))
+                    || isDetailFallbackSourceUsed(video.sourceKey) || !detailFallbackTriedKeys.add(candidateKey)) {
                 continue;
             }
             LOG.i("echo-detail fallback source: " + video.sourceKey + ", id=" + video.id);
@@ -1498,7 +1506,7 @@ public class DetailActivity extends BaseActivity {
         }
         for (Movie.Video video : cachedCandidates) {
             SourceBean source = video == null ? null : ApiConfig.get().getSource(video.sourceKey);
-            if (video == null || source == null || !source.isChangeable()
+            if (video == null || !SourceVisibility.isVisible(source) || !source.isChangeable()
                     || TextUtils.equals(video.sourceKey, detailFallbackExcludedSourceKey) || isDetailFallbackSourceUsed(video.sourceKey)) {
                 continue;
             }
@@ -1659,6 +1667,7 @@ public class DetailActivity extends BaseActivity {
         } else if (event.type == RefreshEvent.TYPE_QUICK_SEARCH_SELECT) {
             if (event.obj != null) {
                 Movie.Video video = (Movie.Video) event.obj;
+                if (!SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) return;
                 vod_name = video.name;
                 vod_picture = video.pic;
                 loadDetail(video.id, video.sourceKey);
@@ -1785,7 +1794,7 @@ public class DetailActivity extends BaseActivity {
         searchRequestList.addAll(ApiConfig.get().getDedupedSourceBeanList());
         SourceBean home = ApiConfig.get().getHomeSourceBean();
         searchRequestList.remove(home);
-        searchRequestList.add(0, home);
+        if (!home.getKey().isEmpty()) searchRequestList.add(0, home);
 
         ArrayList<String> siteKey = new ArrayList<>();
         for (SourceBean bean : searchRequestList) {
@@ -1811,6 +1820,7 @@ public class DetailActivity extends BaseActivity {
         if (absXml != null && absXml.movie != null && absXml.movie.videoList != null && absXml.movie.videoList.size() > 0) {
             List<Movie.Video> data = new ArrayList<>();
             for (Movie.Video video : absXml.movie.videoList) {
+                if (!SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) continue;
                 // 去除当前相同的影片
                 if (video.sourceKey.equals(sourceKey) && video.id.equals(vodId))
                     continue;

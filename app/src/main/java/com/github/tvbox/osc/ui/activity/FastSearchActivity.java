@@ -22,6 +22,7 @@ import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.github.catvod.crawler.JsLoader;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
+import com.github.tvbox.osc.util.SourceVisibility;
 import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.bean.AbsXml;
 import com.github.tvbox.osc.bean.Movie;
@@ -282,6 +283,7 @@ public class FastSearchActivity extends BaseActivity {
     }
 
     private void openSearchVideo(Movie.Video video, boolean filterMode) {
+        if (video == null || !SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) return;
         pauseSearchTasks();
         if (TextUtils.equals("folder", video.tag)) {
             folderHistory.add(new ArrayList<>(filterMode ? searchAdapterFilter.getData() : searchAdapter.getData()));
@@ -620,7 +622,7 @@ public class FastSearchActivity extends BaseActivity {
         searchRequestList.addAll(ApiConfig.get().getDedupedSourceBeanList());
         SourceBean home = ApiConfig.get().getHomeSourceBean();
         searchRequestList.remove(home);
-        searchRequestList.add(0, home);
+        if (!home.getKey().isEmpty()) searchRequestList.add(0, home);
 
 
         ArrayList<SearchTask> fastSearchTasks = new ArrayList<>();
@@ -714,6 +716,7 @@ public class FastSearchActivity extends BaseActivity {
     }
 
     private void addMainSearchResults(List<Movie.Video> data) {
+        data = SourceVisibility.visibleVideos(data);
         if (data == null || data.isEmpty()) return;
         if (searchAdapter.getData().size() > 0) {
             searchAdapter.addData(data);
@@ -739,6 +742,7 @@ public class FastSearchActivity extends BaseActivity {
 
         if (absXml != null && absXml.movie != null && absXml.movie.videoList != null && absXml.movie.videoList.size() > 0) {
             for (Movie.Video video : absXml.movie.videoList) {
+                if (!SourceVisibility.isVisible(ApiConfig.get().getSource(video.sourceKey))) continue;
                 if (!matchSearchResult(video.name, searchTitle)) continue;
                 detailFallbackSearchResults.add(video);
                 if (!resultVods.containsKey(video.sourceKey)) {

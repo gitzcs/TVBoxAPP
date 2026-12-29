@@ -3,6 +3,10 @@ package com.github.tvbox.osc.bean;
 import java.util.ArrayList;
 
 public class SourceBean {
+    private transient String visibilityId;
+
+    public String getVisibilityId() { return visibilityId == null ? "" : visibilityId; }
+    public void setVisibilityId(String value) { visibilityId = value; }
     private String key;
     private String name;
     private String api;

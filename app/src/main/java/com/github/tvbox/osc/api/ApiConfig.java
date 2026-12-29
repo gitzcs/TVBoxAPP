@@ -34,6 +34,8 @@ import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.util.AES;
 import com.github.tvbox.osc.util.AdBlocker;
 import com.github.tvbox.osc.util.AdultFilter;
+import com.github.tvbox.osc.util.SourceIdentity;
+import com.github.tvbox.osc.util.SourceVisibility;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.DevicePerf;
 import com.github.tvbox.osc.util.FileUtils;
@@ -120,7 +122,6 @@ public class ApiConfig {
         sourceBeanList = new LinkedHashMap<>();
         liveChannelGroupList = new ArrayList<>();
         parseBeanList = new ArrayList<>();
-        searchSourceBeanList = new ArrayList<>();
         gson = new Gson();
         Hawk.put(HawkConfig.LIVE_GROUP_LIST,new JsonArray());
         loadDefaultConfig();
@@ -807,9 +808,9 @@ public class ApiConfig {
         clearSpiderCache();
         currentPlaySourceKey = "";
         sourceBeanList.clear();
+        mHomeSource = null;
         liveChannelGroupList.clear();
         parseBeanList.clear();
-        searchSourceBeanList = new ArrayList<>();
         Hawk.put(HawkConfig.LIVE_GROUP_LIST,new JsonArray());
     }
 
@@ -867,12 +868,14 @@ public class ApiConfig {
             sb.setTimeout(DefaultConfig.safeJsonInt(obj, "timeout", 0));
             sb.setClickSelector(DefaultConfig.safeJsonString(obj, "click", ""));
             sb.setStyle(DefaultConfig.safeJsonString(obj, "style", ""));
+            sb.setVisibilityId(SourceIdentity.of(sb, spider));
             if (firstSite == null) firstSite = sb;
             if (firstDirectSite == null && (sb.getType() == 0 || sb.getType() == 1)) {
                 firstDirectSite = sb;
             }
             sourceBeanList.put(siteKey, sb);
         }
+        SourceVisibility.store().observe(getSourceBeanList());
         if (firstDirectSite != null) {
             firstSite = firstDirectSite;
         }
@@ -1653,6 +1656,7 @@ public class ApiConfig {
                 int eligibleCount = 0;
                 for (SourceBean source : sources) {
                     if (source == null || source.getType() != 3 || !source.isSearchable()) continue;
+                    if (!SourceVisibility.isVisible(source)) continue;
                     if (home != null && TextUtils.equals(home.getKey(), source.getKey())) continue;
                     // 同类 Spider 可能通过静态状态保存 ext，不能在后台预热时交替初始化。
                     if (sharedSpiderApis.contains(source.getJar() + "|" + source.getApi())) continue;
@@ -1879,8 +1883,25 @@ public class ApiConfig {
     }
 
     public void setSourceBean(SourceBean sourceBean) {
-        this.mHomeSource = sourceBean;
-        Hawk.put(HawkConfig.HOME_API, sourceBean.getKey());
+        this.mHomeSource = SourceVisibility.isVisible(sourceBean) ? sourceBean : null;
+        ensureVisibleHomeSource();
+    }
+
+    private void ensureVisibleHomeSource() {
+        if (!SourceVisibility.isVisible(mHomeSource)) {
+            mHomeSource = null;
+            List<SourceBean> visible = getVisibleSourceBeanList();
+            for (SourceBean source : visible) {
+                if (mHomeSource == null) mHomeSource = source;
+                if (source.getType() == 0 || source.getType() == 1) {
+                    mHomeSource = source;
+                    break;
+                }
+            }
+        }
+        if (mHomeSource != null && !mHomeSource.getKey().equals(Hawk.get(HawkConfig.HOME_API, ""))) {
+            Hawk.put(HawkConfig.HOME_API, mHomeSource.getKey());
+        }
     }
 
     public void setDefaultParse(ParseBean parseBean) {
@@ -1899,30 +1920,30 @@ public class ApiConfig {
         return new ArrayList<>(sourceBeanList.values());
     }
 
+    public List<SourceBean> getVisibleSourceBeanList() {
+        return SourceVisibility.store().visible(getSourceBeanList(), AdultFilter.needFilter());
+    }
+
     /**
      * 按「后端」去重后的站点列表，规则见 {@link com.github.tvbox.osc.util.SourceDedupe}。
      * 搜索、换源、首页站源切换都用这份列表，避免同一采集站被重复请求。
      */
     public List<SourceBean> getDedupedSourceBeanList() {
-        return com.github.tvbox.osc.util.SourceDedupe.dedupe(new ArrayList<>(sourceBeanList.values()));
+        return com.github.tvbox.osc.util.SourceDedupe.dedupe(getVisibleSourceBeanList());
     }
 
     public List<SourceBean> getSwitchSourceBeanList() {
         return getDedupedSourceBeanList();
     }
 
-    private List<SourceBean> searchSourceBeanList;
     public List<SourceBean> getSearchSourceBeanList() {
-        if(searchSourceBeanList.isEmpty()){
-            LOG.i("echo-第一次getSearchSourceBeanList");
-            searchSourceBeanList = new ArrayList<>();
-            for (SourceBean bean : getDedupedSourceBeanList()) {
-                if (bean.isSearchable()) {
-                    searchSourceBeanList.add(bean);
-                }
+        List<SourceBean> visible = new ArrayList<>();
+        for (SourceBean bean : getDedupedSourceBeanList()) {
+            if (bean.isSearchable()) {
+                visible.add(bean);
             }
         }
-        return searchSourceBeanList;
+        return visible;
     }
 
     public List<ParseBean> getParseBeanList() {
@@ -1934,6 +1955,7 @@ public class ApiConfig {
     }
 
     public SourceBean getHomeSourceBean() {
+        ensureVisibleHomeSource();
         return mHomeSource == null ? emptyHome : mHomeSource;
     }
 
@@ -1947,8 +1969,6 @@ public class ApiConfig {
      */
     public SourceBean getRandomDirectSourceBean(String excludeKey) {
         ArrayList<SourceBean> candidates = new ArrayList<>();
-        ArrayList<SourceBean> adultNamed = new ArrayList<>();
-        boolean skipAdult = AdultFilter.needFilter();
         for (SourceBean bean : getDedupedSourceBeanList()) {
             if (bean.getType() != 0 && bean.getType() != 1) {
                 continue;
@@ -1956,16 +1976,7 @@ public class ApiConfig {
             if (excludeKey != null && excludeKey.equals(bean.getKey())) {
                 continue;
             }
-            // 过滤 18+ 时优先不换到成人源：名字就明显是成人内容的，或加载过类目后判定为整站成人的。
-            // 全是这类源时照常返回（内容在数据出口仍会被过滤）
-            if (skipAdult && (AdultFilter.isAdultSourceName(bean.getName()) || AdultFilter.isAdultSource(bean.getKey()))) {
-                adultNamed.add(bean);
-            } else {
-                candidates.add(bean);
-            }
-        }
-        if (candidates.isEmpty()) {
-            candidates = adultNamed;
+            candidates.add(bean);
         }
         if (candidates.isEmpty()) {
             return null;

@@ -97,7 +97,7 @@ public class SelectDialogAdapter<T> extends ListAdapter<T, SelectDialogAdapter.S
             public void onClick(View v) {
                 if (position == select)
                     return;
-                notifyItemChanged(select);
+                if (select >= 0) notifyItemChanged(select);
                 select = position;
                 notifyItemChanged(select);
                 dialogInterface.click(value, position);

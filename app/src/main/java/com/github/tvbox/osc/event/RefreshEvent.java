@@ -27,6 +27,7 @@ public class RefreshEvent {
     public static final int TYPE_PLAY_QUALITY = 20;
     /** 设置里「显示18+内容」开关变化 */
     public static final int TYPE_ADULT_FILTER_CHANGE = 21;
+    public static final int TYPE_SOURCE_VISIBILITY_CHANGE = 22;
     public int type;
     public Object obj;
 

@@ -41,14 +41,14 @@ public class SelectDialog<T> extends BaseDialog {
     public void setAdapter(SelectDialogAdapter.SelectDialogInterface<T> sourceBeanSelectDialogInterface,
                            DiffUtil.ItemCallback<T> sourceBeanItemCallback,
                            List<T> data, int select) {
-        final int selectIdx = select;
+        final int selectIdx = Math.max(0, select);
         SelectDialogAdapter<T> adapter = new SelectDialogAdapter<>(sourceBeanSelectDialogInterface, sourceBeanItemCallback);
         adapter.setData(data, select);
         TvRecyclerView tvRecyclerView = findViewById(R.id.list);
         tvRecyclerView.setAdapter(adapter);
-        tvRecyclerView.setSelectedPosition(select);
+        tvRecyclerView.setSelectedPosition(selectIdx);
         if (select<10){
-            tvRecyclerView.setSelection(select);
+            tvRecyclerView.setSelection(selectIdx);
         }
         tvRecyclerView.post(new Runnable() {
             @Override

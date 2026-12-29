@@ -45,6 +45,7 @@ import com.github.tvbox.osc.ui.dialog.DanmuApiDialog;
 import com.github.tvbox.osc.ui.dialog.GithubAcceleratorDialog;
 import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
+import com.github.tvbox.osc.ui.dialog.SourceVisibilityDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
 import com.github.tvbox.osc.bean.ConfigBean;
 import com.github.tvbox.osc.util.ConfigManager;
@@ -143,6 +144,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvDanmuOpenText.setText(DanmuHelper.isOpen() ? "开启" : "关闭");
         tvDanmuApiText = findViewById(R.id.danmuApiText);
         refreshDanmuApiText();
+        findViewById(R.id.llHiddenSources).setOnClickListener(v -> SourceVisibilityDialog.manage(mActivity));
         tvAdultContentText = findViewById(R.id.adultContentText);
         tvAdultContentText.setText(Hawk.get(HawkConfig.ADULT_CONTENT, HawkConfig.DEFAULT_ADULT_CONTENT) ? "开启" : "关闭");
         tvAutoSwitchLineText = findViewById(R.id.autoSwitchLineText);
@@ -287,38 +289,11 @@ public class ModelSettingFragment extends BaseLazyFragment {
             @Override
             public void onClick(View v) {
                 FastClickCheckUtil.check(v);
-                List<SourceBean> sites = ApiConfig.get().getSwitchSourceBeanList();
-                if (sites.size() > 0) {
-                    SelectDialog<SourceBean> dialog = new SelectDialog<>(mActivity);
-                    dialog.setTip("请选择首页数据源");
-                    int select = sites.indexOf(ApiConfig.get().getHomeSourceBean());
-                    if (select<0) select = 0;
-                    dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<SourceBean>() {
-                        @Override
-                        public void click(SourceBean value, int pos) {
-                            dialog.dismiss();
-                            ApiConfig.get().setSourceBean(value);
-                            tvHomeApi.setText(ApiConfig.get().getHomeSourceBean().getName());
-                            EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_SOURCE_CHANGE));
-                        }
-
-                        @Override
-                        public String getDisplay(SourceBean val) {
-                            return val.getName();
-                        }
-                    }, new DiffUtil.ItemCallback<SourceBean>() {
-                        @Override
-                        public boolean areItemsTheSame(@NonNull @NotNull SourceBean oldItem, @NonNull @NotNull SourceBean newItem) {
-                            return oldItem == newItem;
-                        }
-
-                        @Override
-                        public boolean areContentsTheSame(@NonNull @NotNull SourceBean oldItem, @NonNull @NotNull SourceBean newItem) {
-                            return oldItem.getKey().equals(newItem.getKey());
-                        }
-                    }, sites, select);
-                    dialog.show();
-                }
+                new SourceVisibilityDialog(mActivity, value -> {
+                    ApiConfig.get().setSourceBean(value);
+                    tvHomeApi.setText(ApiConfig.get().getHomeSourceBean().getName());
+                    EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_SOURCE_CHANGE));
+                }).show();
             }
         });
         findViewById(R.id.llDns).setOnClickListener(new View.OnClickListener() {
@@ -969,6 +944,9 @@ public class ModelSettingFragment extends BaseLazyFragment {
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onLiveSourceChanged(RefreshEvent event) {
+        if (event.type == RefreshEvent.TYPE_SOURCE_VISIBILITY_CHANGE || event.type == RefreshEvent.TYPE_ADULT_FILTER_CHANGE) {
+            tvHomeApi.setText(ApiConfig.get().getHomeSourceBean().getName());
+        }
         if (event.type == RefreshEvent.TYPE_LIVE_API_URL_CHANGE) {
             refreshLiveSourceText();
         }

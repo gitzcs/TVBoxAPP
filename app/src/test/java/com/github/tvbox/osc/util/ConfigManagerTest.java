@@ -6,8 +6,12 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -39,5 +43,46 @@ public class ConfigManagerTest {
     @Test
     public void nonEmptyLegacyApiUrlCountsAsAvailable() {
         assertTrue(ConfigManager.hasAvailableConfig("https://example.com/tv.json", Collections.<ConfigBean>emptyList()));
+    }
+
+    @Test
+    public void hiddenSitesTryPreviousConfigThenWrapAround() {
+        ConfigBean a = new ConfigBean("A", "https://example.com/a");
+        ConfigBean b = new ConfigBean("B", "https://example.com/b");
+        ConfigBean c = new ConfigBean("C", "https://example.com/c");
+        List<ConfigBean> configs = Arrays.asList(a, b, c);
+        assertEquals(Arrays.asList(a, c), ConfigManager.previousConfigCandidates(configs, b.id, null));
+        assertEquals(Arrays.asList(c, b), ConfigManager.previousConfigCandidates(configs, a.id, null));
+    }
+
+    @Test
+    public void hiddenSitesSkipDisabledBlankDuplicateAndAlreadyAttemptedConfigs() {
+        ConfigBean a = new ConfigBean("A", "https://example.com/a");
+        ConfigBean disabled = new ConfigBean("停用", "https://example.com/off");
+        disabled.enabled = false;
+        ConfigBean blank = new ConfigBean("空地址", " " );
+        ConfigBean b = new ConfigBean("B", "https://example.com/b");
+        ConfigBean c = new ConfigBean("C", "https://example.com/c");
+        assertEquals(Collections.singletonList(b), ConfigManager.previousConfigCandidates(
+                Arrays.asList(a, null, disabled, blank, b, b, c), c.id, Collections.singleton(a.id)));
+    }
+
+    @Test
+    public void hiddenConfigFallbackStopsAfterEveryConfigWasAttempted() {
+        ConfigBean a = new ConfigBean("A", "https://example.com/a");
+        ConfigBean b = new ConfigBean("B", "https://example.com/b");
+        ConfigBean c = new ConfigBean("C", "https://example.com/c");
+        List<ConfigBean> configs = Arrays.asList(a, b, c);
+        Set<String> attempted = new HashSet<>();
+        ConfigBean current = c;
+        for (ConfigBean expected : Arrays.asList(b, a)) {
+            attempted.add(current.id);
+            current = ConfigManager.previousConfigCandidates(configs, current.id, attempted).get(0);
+            assertEquals(expected, current);
+        }
+        attempted.add(current.id);
+        assertTrue(ConfigManager.previousConfigCandidates(configs, current.id, attempted).isEmpty());
+        assertTrue(ConfigManager.previousConfigCandidates(Collections.singletonList(a), a.id, null).isEmpty());
+        assertTrue(ConfigManager.previousConfigCandidates(null, null, null).isEmpty());
     }
 }

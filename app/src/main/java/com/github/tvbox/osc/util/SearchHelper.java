@@ -76,7 +76,7 @@ public class SearchHelper {
 
     public static HashMap<String, String> getSources(){
         HashMap<String, String> mCheckSources = new HashMap<>();
-        for (SourceBean bean : ApiConfig.get().getSourceBeanList()) {
+        for (SourceBean bean : ApiConfig.get().getSearchSourceBeanList()) {
             if (!bean.isSearchable()) {
                 continue;
             }
