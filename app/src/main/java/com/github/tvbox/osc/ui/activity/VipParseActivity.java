@@ -191,6 +191,15 @@ public class VipParseActivity extends BaseActivity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        List<VipParseClient.ParseLineItem> sites = VipParseClient.listAvailableLines(
+                Hawk.get(HawkConfig.VIP_PARSE_CUSTOM_URL, ""));
+        ((TextView) findViewById(R.id.tvParseSitePriority)).setText(
+                sites.isEmpty() ? "尚无启用接口" : "优先：" + sites.get(0).label);
+    }
+
     private void bindViews() {
         llInputPanel = findViewById(R.id.llInputPanel);
         etUrl = findViewById(R.id.etUrl);
@@ -203,6 +212,16 @@ public class VipParseActivity extends BaseActivity {
         urlKeyboard = findViewById(R.id.urlKeyboard);
         ivQRCode = findViewById(R.id.ivQRCode);
         tvQrAddress = findViewById(R.id.tvQrAddress);
+        findViewById(R.id.tvManageParseSites).setOnClickListener(v -> {
+            if (parsing) {
+                parseClient.cancel();
+                parseSeq++;
+                parsing = false;
+                tvStatus.setText("本次解析已取消，配置接口后可重新解析");
+            }
+            hideImm();
+            startActivity(new Intent(this, VipParseSiteManageActivity.class));
+        });
 
         flPlayerContainer = findViewById(R.id.flPlayerContainer);
         mVideoView = findViewById(R.id.mVideoView);

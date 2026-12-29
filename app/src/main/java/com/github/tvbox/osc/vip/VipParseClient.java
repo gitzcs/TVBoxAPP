@@ -2,6 +2,7 @@ package com.github.tvbox.osc.vip;
 
 import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.bean.ParseBean;
+import com.github.tvbox.osc.base.App;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.OkGoHelper;
 import com.google.gson.JsonArray;
@@ -175,21 +176,27 @@ public final class VipParseClient {
         public final String key;
         public final String label;
         public final String url;
+        public final boolean enabled;
 
         public ParseLineItem(String key, String label, String url) {
+            this(key, label, url, true);
+        }
+
+        public ParseLineItem(String key, String label, String url, boolean enabled) {
             this.key = key;
             this.label = label;
             this.url = url;
+            this.enabled = enabled;
         }
     }
 
-    /** 列出当前可用的解析线路（TVPlayer 三条官方直连 + aibox 油猴同源 + 自定义线路 + TVBox 配置 JSON 解析器）。 */
-    public static List<ParseLineItem> listAvailableLines(String customUrl) {
+    /** 未自定义时导入内置、旧自定义及源配置接口；保存后以用户的完整有序列表为准。 */
+    public static List<ParseLineItem> listParseSites(String customUrl) {
         List<ParseLineItem> out = new ArrayList<>();
-        out.add(new ParseLineItem(LINE_937, "937 官方直连", ENDPOINT_937));
         out.add(new ParseLineItem(LINE_WMXZ, "无名小站直连", ENDPOINT_WMXZ));
-        out.add(new ParseLineItem(LINE_AIBOX, "aibox（油猴同源）", AIBOX_HOME + "?url="));
         out.add(new ParseLineItem(LINE_PIANKU, "无名小站镜像", ENDPOINT_PIANKU));
+        out.add(new ParseLineItem(LINE_937, "937 官方直连", ENDPOINT_937));
+        out.add(new ParseLineItem(LINE_AIBOX, "aibox（油猴同源）", AIBOX_HOME + "?url="));
         if (customUrl != null && !customUrl.trim().isEmpty()) {
             out.add(new ParseLineItem(LINE_CUSTOM, "自定义解析线路", customUrl.trim()));
         }
@@ -208,7 +215,12 @@ public final class VipParseClient {
             }
         } catch (Throwable ignored) {
         }
-        return out;
+        return new VipParseSiteStore(App.getInstance()).load(out);
+    }
+
+    /** 按用户配置顺序返回已启用接口，供实际解析和界面共用。 */
+    public static List<ParseLineItem> listAvailableLines(String customUrl) {
+        return VipParseSiteStore.enabled(listParseSites(customUrl));
     }
 
     /** 取消当前在途解析请求。 */
@@ -220,9 +232,13 @@ public final class VipParseClient {
     }
 
     /**
-     * 解析视频链接（自动按 直链 → 937 → 无名小站直连 → aibox → 无名小站镜像 → 自定义/源配置 JSON 依次兜底）。
+     * 直链直接播放；网页链接按已启用接口的保存顺序依次解析。
      */
     public ParseResult resolve(String rawInput, String preferredLineKey, String customParseUrl) {
+        return resolveWithSites(rawInput, preferredLineKey, listAvailableLines(customParseUrl));
+    }
+
+    ParseResult resolveWithSites(String rawInput, String preferredLineKey, List<ParseLineItem> sites) {
         String pageUrl = VipUrlParser.extractUrl(rawInput);
         if (pageUrl.isEmpty()) {
             return ParseResult.error("未识别到有效的视频网页链接（需以 http/https 开头，非片名）");
@@ -235,14 +251,20 @@ public final class VipParseClient {
                     platform.isEmpty() ? "直链视频" : platform, headers, null, "");
         }
 
-        List<ParseLineItem> lines = listAvailableLines(customParseUrl);
-        List<ParseLineItem> ordered = orderLines(lines, preferredLineKey);
+        List<ParseLineItem> ordered = orderLines(VipParseSiteStore.enabled(sites), preferredLineKey);
+        if (ordered.isEmpty()) {
+            return ParseResult.error("没有已启用的接口站，请在接口站管理中添加或启用");
+        }
         VipOfficialResolver.PageHint[] cachedHint = new VipOfficialResolver.PageHint[1];
         StringBuilder errors = new StringBuilder();
         for (ParseLineItem line : ordered) {
             ParseResult r;
-            if (LINE_AIBOX.equals(line.key)) {
+            if (VipParseSiteStore.isAiboxEndpoint(line.url)) {
                 r = resolveAibox(pageUrl, 0, "");
+                if (r.ok) {
+                    r = ParseResult.success(r.url, r.urlKind, line.label, r.platform,
+                            r.headers, r.lineOptions, r.episodeRef);
+                }
             } else {
                 int officialKind = VipOfficialResolver.serviceKind(line.url);
                 if (officialKind != VipOfficialResolver.KIND_NONE) {
@@ -802,7 +824,7 @@ public final class VipParseClient {
             List<ParseBean> beans = ApiConfig.get().getParseBeanList();
             if (beans != null) {
                 for (ParseBean pb : beans) {
-                    if (pb != null && url.equals(pb.getUrl())) {
+                    if (pb != null && url.equals(VipParseSiteStore.normalizeUrl(pb.getUrl()))) {
                         return pb;
                     }
                 }

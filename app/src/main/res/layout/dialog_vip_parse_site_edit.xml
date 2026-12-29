@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="@dimen/vs_720"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/shape_danmu_setting_bg"
+        android:orientation="vertical"
+        android:padding="@dimen/vs_30">
+
+        <TextView
+            android:id="@+id/tvParseSiteDialogTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/vs_15"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_26" />
+
+        <EditText
+            android:id="@+id/inputParseSiteName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/input_dialog_api_input"
+            android:hint="接口名称"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/dialog_text_primary"
+            android:textColorHint="@color/dialog_text_hint"
+            android:textSize="@dimen/ts_22" />
+
+        <EditText
+            android:id="@+id/inputParseSiteUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_15"
+            android:background="@drawable/input_dialog_api_input"
+            android:hint="https://接口地址/?url={url}"
+            android:imeOptions="actionDone"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textColor="@color/dialog_text_primary"
+            android:textColorHint="@color/dialog_text_hint"
+            android:textSize="@dimen/ts_22" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_10"
+            android:text="新增接口需返回 JSON 播放地址。{url} 会替换为视频网页链接；未填占位符时，将链接追加到接口地址末尾。"
+            android:textColor="@color/dialog_text_secondary"
+            android:textSize="@dimen/ts_18" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/vs_20"
+            android:gravity="right"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnSaveParseSite"
+                style="@style/ConfigActionButton"
+                android:layout_width="@dimen/vs_120"
+                android:layout_marginRight="@dimen/vs_10"
+                android:text="保存" />
+
+            <TextView
+                android:id="@+id/btnCancelParseSite"
+                style="@style/ConfigActionButton"
+                android:layout_width="@dimen/vs_120"
+                android:text="取消" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

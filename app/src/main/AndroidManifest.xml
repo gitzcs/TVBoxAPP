@@ -90,6 +90,9 @@
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape" />
         <activity
+            android:name=".ui.activity.VipParseSiteManageActivity"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".ui.activity.HistoryActivity"
             android:screenOrientation="sensorLandscape" />
         <activity
