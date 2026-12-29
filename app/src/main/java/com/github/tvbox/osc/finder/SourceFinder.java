@@ -55,14 +55,8 @@ public final class SourceFinder {
             "^https?://github\\.com/([^/]+)/([^/]+)/(?:raw|blob)/([^/]+)/(.+)$");
     private static final Pattern RELEASE_GITHUB = Pattern.compile(
             "^https?://github\\.com/([^/]+)/([^/]+)/releases/download/(.+)$");
-
-    /** 按实测吞吐与稳定性排列的 GitHub 加速前缀（与 UpdateSources 保持一致）。 */
-    private static final String[] GITHUB_ACCELERATORS = {
-            "https://gh-proxy.org/",
-            "https://gh-proxy.com/",
-            "https://ghfast.top/",
-            "https://ghproxy.net/"
-    };
+    private static final Pattern API_GITHUB = Pattern.compile(
+            "^https?://api\\.github\\.com/.+$");
 
     /** 进度回调。 */
     public interface Listener {
@@ -438,7 +432,7 @@ public final class SourceFinder {
         private static final int MIRROR_DEAD_THRESHOLD = 2;
         private static final int RAW_FAIL_THRESHOLD = 2;
 
-        private final Map<String, AtomicInteger> mirrorFailures = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, AtomicInteger> mirrorFailures = new ConcurrentHashMap<>();
         private final AtomicInteger rawFailures = new AtomicInteger();
 
         boolean isMirrorDead(String host) {
@@ -549,10 +543,14 @@ public final class SourceFinder {
     /**
      * GitHub 地址的加速镜像候选；不是 GitHub 地址时返回空列表。
      *
-     * <p>按实测速率排列：{@code gh-proxy.org} → {@code gh-proxy.com} → {@code cdn.jsdelivr.net}
-     * → {@code ghfast.top} → {@code ghproxy.net}。配置探测与 JAR 下载共用此列表。
+     * <p>按照设置页中配置的顺序生成。点播配置、直播表、GitHub API 与 JAR 下载共用此列表。
      */
     public static List<String> mirrorsFor(String url) {
+        return mirrorsFor(url, GithubAcceleratorStore.load(null));
+    }
+
+    /** 使用指定加速站列表生成候选，供设置保存后的即时找源使用。 */
+    public static List<String> mirrorsFor(String url, List<String> accelerators) {
         List<String> out = new ArrayList<>();
         if (url == null || url.trim().isEmpty()) {
             return out;
@@ -569,24 +567,31 @@ public final class SourceFinder {
             String path = raw.group(4);
             String canonicalRaw = "https://raw.githubusercontent.com/"
                     + user + "/" + repo + "/" + branch + "/" + path;
-            addMirror(out, "https://gh-proxy.org/" + canonicalRaw);
-            addMirror(out, "https://gh-proxy.com/" + canonicalRaw);
-            if (!path.contains(";md5;")) {
-                addMirror(out, "https://cdn.jsdelivr.net/gh/" + user + "/" + repo + "@" + branch + "/" + path);
+            for (String prefix : safeAccelerators(accelerators)) {
+                addMirror(out, prefix + canonicalRaw);
             }
-            addMirror(out, "https://ghfast.top/" + canonicalRaw);
-            addMirror(out, "https://ghproxy.net/" + canonicalRaw);
             return out;
         }
         Matcher release = RELEASE_GITHUB.matcher(trimmed);
         if (release.matches()) {
             String canonical = "https://github.com/" + release.group(1) + "/"
                     + release.group(2) + "/releases/download/" + release.group(3);
-            for (String prefix : GITHUB_ACCELERATORS) {
+            for (String prefix : safeAccelerators(accelerators)) {
                 addMirror(out, prefix + canonical);
+            }
+            return out;
+        }
+        if (API_GITHUB.matcher(trimmed).matches()) {
+            for (String prefix : safeAccelerators(accelerators)) {
+                addMirror(out, prefix + trimmed);
             }
         }
         return out;
+    }
+
+    private static List<String> safeAccelerators(List<String> accelerators) {
+        return accelerators == null
+                ? new ArrayList<String>() : accelerators;
     }
 
     private static void addMirror(List<String> out, String mirror) {

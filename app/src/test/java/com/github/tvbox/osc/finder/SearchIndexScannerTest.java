@@ -120,4 +120,18 @@ public class SearchIndexScannerTest {
         assertEquals("cluntop/tvbox", filtered.get(1).fullName());
         assertEquals("Lightconer/tvbox-ysc-config", filtered.get(2).fullName());
     }
+
+    @Test
+    public void liveIndexFilterKeepsIptvAndRejectsClientAndFirmware() {
+        assertTrue(SearchIndexScanner.isLikelyLiveRepo(
+                "vbskycn/iptv", "中国 IPv4 IPTV 直播源"));
+        assertTrue(SearchIndexScanner.isLikelyLiveRepo(
+                "best-fan/iptv-sources", "CCTV m3u8 playlist"));
+        assertFalse(SearchIndexScanner.isLikelyLiveRepo(
+                "HTWMedia/HTV", "Free IPTV live TV player for Android"));
+        assertFalse(SearchIndexScanner.isLikelyLiveRepo(
+                "vendor/rk3588-iptv", "Linux kernel firmware"));
+        assertFalse(SearchIndexScanner.isLikelyLiveRepo(
+                "qist/tvbox", "TVBox config"));
+    }
 }

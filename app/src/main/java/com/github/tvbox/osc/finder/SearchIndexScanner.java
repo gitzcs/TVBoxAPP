@@ -52,6 +52,16 @@ public final class SearchIndexScanner {
     }
 
     public static Result search(SourceIndex.IndexSite site, String query, int max) {
+        return search(site, query, max, false);
+    }
+
+    /** 用同一索引站搜索直播源仓库，只调整仓库筛选条件。 */
+    public static Result searchLive(SourceIndex.IndexSite site, String query, int max) {
+        return search(site, query, max, true);
+    }
+
+    private static Result search(SourceIndex.IndexSite site, String query, int max,
+                                 boolean live) {
         if (site == null || site.getBaseUrl().isEmpty()) {
             return new Result(false, null, "索引站地址为空");
         }
@@ -67,7 +77,7 @@ public final class SearchIndexScanner {
             return new Result(false, null, response.getMessage());
         }
         List<RepoScanner.Repo> repos = parseRepos(response.getData(), max * 2);
-        repos = filterQualityRepos(repos, max);
+        repos = live ? filterLiveRepos(repos, max) : filterQualityRepos(repos, max);
         return new Result(true, repos, null);
     }
 
@@ -152,6 +162,54 @@ public final class SearchIndexScanner {
             return false;
         }
         return true;
+    }
+
+    /**
+     * 直播索引使用与点播相同的站点，但不复用“仅点播配置仓”筛选；
+     * 这里专门保留 IPTV/M3U/电视直播类仓库，并排除客户端和固件噪声。
+     */
+    public static boolean isLikelyLiveRepo(String fullName, String description) {
+        if (fullName == null || !validFullName(fullName)) {
+            return false;
+        }
+        String combined = (fullName + " " + (description == null ? "" : description))
+                .toLowerCase(Locale.ROOT);
+        String[] noise = {
+                "rk3528", "rk3566", "rk3588", "s905", "armbian", "openwrt",
+                "kernel", "firmware", "apk-plugins", "tvbox18", "18+", "成人"
+        };
+        for (String item : noise) {
+            if (combined.contains(item)) {
+                return false;
+            }
+        }
+        if (combined.contains("player") && !combined.contains("playlist")
+                && !combined.contains("m3u")) {
+            return false;
+        }
+        return combined.contains("iptv") || combined.contains("直播源")
+                || combined.contains("电视直播") || combined.contains("m3u")
+                || combined.contains("live stream");
+    }
+
+    public static List<RepoScanner.Repo> filterLiveRepos(
+            List<RepoScanner.Repo> repos, int max) {
+        if (repos == null || repos.isEmpty() || max <= 0) {
+            return new ArrayList<>();
+        }
+        List<RepoScanner.Repo> sorted = new ArrayList<>();
+        for (RepoScanner.Repo repo : repos) {
+            if (repo != null && isLikelyLiveRepo(repo.fullName(), repo.description())) {
+                sorted.add(repo);
+            }
+        }
+        Collections.sort(sorted, new java.util.Comparator<RepoScanner.Repo>() {
+            @Override
+            public int compare(RepoScanner.Repo a, RepoScanner.Repo b) {
+                return b.stars() > a.stars() ? 1 : (b.stars() < a.stars() ? -1 : 0);
+            }
+        });
+        return sorted.size() <= max ? sorted : new ArrayList<>(sorted.subList(0, max));
     }
 
     /** 识别同套自动生成模板的 fork 仓（如 xxx/tvbox-ysc-config），避免多个低星 fork 占满名额。 */

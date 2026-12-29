@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
@@ -179,6 +180,7 @@ public final class AutoSourceManager {
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private volatile ScheduledExecutorService scheduler;
+    private volatile ExecutorService liveExecutor;
     private volatile boolean refreshing;
     /**
      * 是否已经排过调度任务。
@@ -190,6 +192,7 @@ public final class AutoSourceManager {
      */
     private volatile boolean started;
     private volatile String stage;
+    private volatile String liveStage;
     private volatile SourceFinder.Report lastReport;
     private volatile boolean pendingRefresh;
 
@@ -244,12 +247,7 @@ public final class AutoSourceManager {
         boolean managedLocalLive = LiveSourceStore.isLocal(liveUrl);
         if (managedLocalLive || shouldAutoApplyLiveSource(
                 liveUrl, Hawk.get(HawkConfig.API_URL, ""))) {
-            scheduler.execute(new Runnable() {
-                @Override
-                public void run() {
-                    applyLiveSourceIfSafe(cache.includeGithub());
-                }
-            });
+            scheduleLiveRepair(cache.includeGithub());
         }
         // 立刻要联网刷新时不必抢跑（刷新成功后本来就会合并）；只有还要等很久、
         // 而合并源又不存在时，才先用缓存里的可用源生成一份；不强行切走用户已选的其它配置
@@ -269,6 +267,11 @@ public final class AutoSourceManager {
         if (s != null) {
             s.shutdownNow();
             scheduler = null;
+        }
+        ExecutorService live = liveExecutor;
+        if (live != null) {
+            live.shutdownNow();
+            liveExecutor = null;
         }
         synchronized (this) {
             started = false;
@@ -306,7 +309,7 @@ public final class AutoSourceManager {
 
     public State state() {
         List<Finding> usable = cache.usable();
-        return new State(refreshing, stage, usable.size(), cache.savedAt(),
+        return new State(refreshing, stage == null ? liveStage : stage, usable.size(), cache.savedAt(),
                 cache.lastAttemptAt(), cache.lastAttemptOk(), cache.hasAttempted(),
                 cache.failStreak(), cache.lastError());
     }
@@ -376,8 +379,8 @@ public final class AutoSourceManager {
 
     public void discoverLiveAsync(final boolean includeGithub,
                                   final LiveDiscoverCallback callback) {
-        ensureScheduler();
-        scheduler.execute(new Runnable() {
+        ensureLiveExecutor();
+        liveExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 List<LiveSourceFinder.Candidate> candidates = Collections.emptyList();
@@ -387,14 +390,14 @@ public final class AutoSourceManager {
                             new LiveSourceFinder.Progress() {
                                 @Override
                                 public void onStage(String message) {
-                                    stage = message;
+                                    liveStage = message;
                                     notifyState();
                                 }
                             });
                 } catch (Throwable t) {
                     error = t.getClass().getSimpleName() + ": " + t.getMessage();
                 } finally {
-                    stage = null;
+                    liveStage = null;
                     notifyState();
                 }
                 final List<LiveSourceFinder.Candidate> result = candidates;
@@ -420,9 +423,9 @@ public final class AutoSourceManager {
 
     public void useLiveAsync(final String url, final String name,
                              final LiveUseCallback callback) {
-        ensureScheduler();
+        ensureLiveExecutor();
         final String safeUrl = url == null ? "" : url.trim();
-        scheduler.execute(new Runnable() {
+        liveExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = LiveSourceStore.write(appContext, name, safeUrl);
@@ -448,8 +451,8 @@ public final class AutoSourceManager {
     /** 应用设置页里已保存在本机的直播表，不重新联网，也不更换其内容。 */
     public void useSavedLiveAsync(final String localUrl,
                                   final LiveUseCallback callback) {
-        ensureScheduler();
-        scheduler.execute(new Runnable() {
+        ensureLiveExecutor();
+        liveExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = LiveSourceStore.isLocal(localUrl)
@@ -646,6 +649,34 @@ public final class AutoSourceManager {
         }
     }
 
+    /** 直播单独串行，点播扫描或合并长时间运行时仍能查找、应用直播源。 */
+    private void ensureLiveExecutor() {
+        if (liveExecutor == null) {
+            synchronized (this) {
+                if (liveExecutor == null) {
+                    liveExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "auto-live-source");
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    private void scheduleLiveRepair(final boolean includeGithub) {
+        ensureLiveExecutor();
+        liveExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                applyLiveSourceIfSafe(includeGithub);
+            }
+        });
+    }
+
     private void scheduleRefresh(long delayMs) {
         ScheduledExecutorService s = scheduler;
         if (s == null) {
@@ -668,7 +699,7 @@ public final class AutoSourceManager {
             if (cache.lastAttemptOk()) {
                 autoMergeToLocal(false);
             }
-            applyLiveSourceIfSafe(includeGithub);
+            scheduleLiveRepair(includeGithub);
         } catch (Throwable t) {
             LOG.e("自动找源异常", t);
             cache.markAttempt(false, t.getClass().getSimpleName() + ": " + t.getMessage());
@@ -692,14 +723,14 @@ public final class AutoSourceManager {
         if (!autoManaged) {
             return;
         }
-        stage = "正在查找可用直播源…";
+        liveStage = "正在查找可用直播源…";
         notifyState();
         try {
             List<LiveSourceFinder.Candidate> candidates = liveFinder.discover(
                     includeGithub, new LiveSourceFinder.Progress() {
                         @Override
                         public void onStage(String message) {
-                            stage = message;
+                            liveStage = message;
                             notifyState();
                         }
                     });
@@ -718,7 +749,7 @@ public final class AutoSourceManager {
         } catch (Throwable t) {
             LOG.e("直播找源异常，保留当前地址", t);
         } finally {
-            stage = null;
+            liveStage = null;
             notifyState();
         }
     }

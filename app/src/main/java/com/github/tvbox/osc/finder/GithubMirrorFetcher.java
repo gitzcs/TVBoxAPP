@@ -6,6 +6,9 @@ import com.github.catvod.net.OkHttp;
 import com.github.tvbox.osc.update.UpdateSources;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.orhanobut.hawk.Hawk;
 
 import java.io.File;
@@ -16,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -61,7 +65,8 @@ public final class GithubMirrorFetcher {
             return out;
         }
         LinkedHashSet<String> ordered = new LinkedHashSet<>();
-        List<String> mirrors = SourceFinder.mirrorsFor(trimmed);
+        List<String> mirrors = SourceFinder.mirrorsFor(trimmed,
+                GithubAcceleratorStore.load(null));
         if (mirrorFirstForGithub) {
             ordered.addAll(mirrors);
             ordered.add(trimmed);
@@ -69,11 +74,16 @@ public final class GithubMirrorFetcher {
             ordered.add(trimmed);
             ordered.addAll(mirrors);
         }
-        return preferHost(new ArrayList<>(ordered), rememberedAccelHost());
+        List<String> candidates = new ArrayList<>(ordered);
+        return mirrorFirstForGithub && !GithubAcceleratorStore.isConfigured()
+                ? preferHost(candidates, rememberedAccelHost()) : candidates;
     }
 
     /** 是否优先走加速镜像：用户开启加速（默认）时优先镜像，关闭加速时先试直连。 */
     public static boolean shouldPreferMirror() {
+        if (GithubAcceleratorStore.load(null).isEmpty()) {
+            return false;
+        }
         try {
             return Hawk.get(HawkConfig.UPDATE_ACCELERATED, true);
         } catch (Throwable ignored) {
@@ -84,6 +94,9 @@ public final class GithubMirrorFetcher {
     /** 记住最近一次成功加速的镜像 host，下次优先使用。 */
     public static void rememberAccelHost(String url) {
         if (url == null || UpdateSources.isDirectGitHub(url)) {
+            return;
+        }
+        if (GithubAcceleratorStore.isConfigured()) {
             return;
         }
         String host = UpdateSources.host(url);
@@ -126,28 +139,89 @@ public final class GithubMirrorFetcher {
      * 拉取文本配置（带 GitHub 加速镜像回退与总预算控制）。
      */
     public static FinderResult fetchText(String url, int timeoutSeconds) {
+        return fetchText(url, null, timeoutSeconds);
+    }
+
+    /**
+     * 拉取文本内容，并为 GitHub API 等请求保留调用方需要的请求头。
+     */
+    public static FinderResult fetchText(String url, Map<String, String> headers,
+                                         int timeoutSeconds) {
+        return fetchText(url, headers, timeoutSeconds, new TextRequest() {
+            @Override
+            public FinderResult get(String address, Map<String, String> requestHeaders,
+                                    long timeoutMs) {
+                return FinderHttp.get(address, requestHeaders, timeoutMs);
+            }
+        });
+    }
+
+    interface TextRequest {
+        FinderResult get(String url, Map<String, String> headers, long timeoutMs);
+    }
+
+    static FinderResult fetchText(String url, Map<String, String> headers,
+                                  int timeoutSeconds, TextRequest request) {
         boolean preferMirror = shouldPreferMirror();
         List<String> candidates = candidateUrls(url, preferMirror);
         int perTimeout = Math.max(5, Math.min(timeoutSeconds, 12));
-        long deadline = SystemClock.elapsedRealtime() + Math.max(perTimeout * 2L, 20L) * 1000L;
+        long deadline = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(Math.max(perTimeout * 2L, 20L));
         FinderResult last = FinderResult.fail("无可用地址");
-        for (String attempt : candidates) {
-            long remaining = deadline - SystemClock.elapsedRealtime();
-            if (remaining <= 1500L) {
+        for (int i = 0; i < candidates.size(); i++) {
+            String attempt = candidates.get(i);
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (remaining < 1000L || Thread.currentThread().isInterrupted()) {
                 break;
             }
-            int sec = (int) Math.max(3L, Math.min(perTimeout, (remaining + 999L) / 1000L));
-            FinderResult r = FinderHttp.get(attempt, null, sec);
+            // 为后面的线路保留时间，保证最后的官方直连也有机会尝试。
+            long timeoutMs = Math.min(perTimeout * 1000L,
+                    Math.max(1000L, remaining / (candidates.size() - i)));
+            FinderResult r = request.get(attempt, headers, timeoutMs);
             if (r.isOk()) {
-                rememberAccelHost(attempt);
-                return r;
+                if (isUsableText(url, r.getData())) {
+                    rememberAccelHost(attempt);
+                    return r;
+                }
+                last = FinderResult.fail("返回了无效内容：" + attempt);
+                continue;
             }
             last = r;
-            if (r.isNotFound()) {
+            // 加速站可能不支持 GitHub API 或尚未同步，只有原地址的 404 才确认不存在。
+            if (r.isNotFound() && attempt.equals(url == null ? "" : url.trim())) {
                 return r;
             }
         }
         return last;
+    }
+
+    private static boolean isUsableText(String url, String data) {
+        String text = data == null ? "" : data.trim();
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1).trim();
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (text.isEmpty() || lower.startsWith("<!doctype html")
+                || lower.startsWith("<html") || lower.startsWith("<head")
+                || lower.startsWith("<body")) {
+            return false;
+        }
+        if (!"api.github.com".equals(UpdateSources.host(url))) {
+            return true;
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(text);
+            if (!parsed.isJsonObject()) {
+                return false;
+            }
+            JsonObject root = parsed.getAsJsonObject();
+            String field = url.contains("/search/") ? "items"
+                    : url.contains("/git/trees/") ? "tree" : null;
+            return field == null ? !root.has("message")
+                    : root.has(field) && root.get(field).isJsonArray();
+        } catch (RuntimeException invalidJson) {
+            return false;
+        }
     }
 
     /**

@@ -20,12 +20,14 @@ import androidx.recyclerview.widget.DiffUtil;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.api.DanmakuApi;
+import com.github.tvbox.osc.finder.AutoSourceManager;
 import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.base.BaseLazyFragment;
 import com.github.tvbox.osc.bean.IJKCode;
 import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.finder.IndexSiteStore;
+import com.github.tvbox.osc.finder.GithubAcceleratorStore;
 import com.github.tvbox.osc.finder.LiveSourceStore;
 import com.github.tvbox.osc.finder.SourceIndex;
 import com.github.tvbox.osc.ui.activity.ConfigManageActivity;
@@ -40,6 +42,7 @@ import com.github.tvbox.osc.ui.dialog.ApiDialog;
 import com.github.tvbox.osc.ui.dialog.ApiHistoryDialog;
 import com.github.tvbox.osc.ui.dialog.BackupDialog;
 import com.github.tvbox.osc.ui.dialog.DanmuApiDialog;
+import com.github.tvbox.osc.ui.dialog.GithubAcceleratorDialog;
 import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
@@ -91,6 +94,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private TextView tvApi;
     private TextView tvLiveSource;
     private TextView tvIndexSite;
+    private TextView tvGithubAccelerator;
     private TextView tvApiLine;
     private View llApi;
     private View llApiHistory;
@@ -159,6 +163,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvLiveSource = findViewById(R.id.tvLiveSource);
         refreshLiveSourceText();
         tvIndexSite = findViewById(R.id.tvIndexSite);
+        tvGithubAccelerator = findViewById(R.id.tvGithubAccelerator);
         tvApiLine = findViewById(R.id.tvApiLine);
         tvHomeApi = findViewById(R.id.tvHomeApi);
         tvDns = findViewById(R.id.tvDns);
@@ -373,7 +378,26 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 ((BaseActivity) mActivity).jumpActivity(IndexSiteManageActivity.class);
             }
         });
+        findViewById(R.id.llGithubAccelerator).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        FastClickCheckUtil.check(v);
+                        new GithubAcceleratorDialog(mActivity,
+                                new GithubAcceleratorDialog.OnSaveListener() {
+                                    @Override
+                                    public void onSave() {
+                                        refreshGithubAcceleratorText();
+                                        AutoSourceManager manager =
+                                                AutoSourceManager.get(mContext);
+                                        manager.refreshAsync(
+                                                manager.cache().includeGithub());
+                                    }
+                                }).show();
+                    }
+                });
         refreshIndexSiteText();
+        refreshGithubAcceleratorText();
 
         // 保留旧入口：临时直接换一个地址（不进入多配置列表）
         findViewById(R.id.llApiQuick).setOnClickListener(new View.OnClickListener() {
@@ -938,6 +962,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         }
         refreshLiveSourceText();
         refreshIndexSiteText();
+        refreshGithubAcceleratorText();
     }
 
     private void refreshIndexSiteText() {
@@ -946,6 +971,11 @@ public class ModelSettingFragment extends BaseLazyFragment {
         List<SourceIndex.IndexSite> sites =
                 new IndexSiteStore(mContext).load(index.indexSites());
         tvIndexSite.setText(IndexSiteStore.summary(sites));
+    }
+
+    private void refreshGithubAcceleratorText() {
+        if (tvGithubAccelerator == null || mContext == null) return;
+        tvGithubAccelerator.setText(GithubAcceleratorStore.summary(mContext));
     }
 
     private void refreshLiveSourceText() {

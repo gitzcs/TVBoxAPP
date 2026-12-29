@@ -267,6 +267,7 @@
 -keep class com.github.tvbox.osc.finder.LiveSourceIndex { *; }
 -keep class com.github.tvbox.osc.finder.LiveSourceIndex$* { *; }
 -keep class com.github.tvbox.osc.finder.Finding { *; }
+-keep class com.github.tvbox.osc.finder.LiveSourceStore$SavedSource { *; }
 
 # Hawk 持久化的 Serializable 模型: 类名与字段名必须跨版本稳定
 -keep class com.github.tvbox.osc.bean.CacheTask { *; }

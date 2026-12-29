@@ -3,11 +3,11 @@ package com.github.tvbox.osc.update;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+
+import com.github.tvbox.osc.finder.GithubAcceleratorStore;
 
 /**
  * GitHub 托管更新源与安装包的加速线路策略。
@@ -26,12 +26,8 @@ public final class UpdateSources {
      * ghfast.top (~814 KB/s) > gh-proxy.org (~456 KB/s) > gh-proxy.com (~128 KB/s) > ghproxy.net (~14 KB/s)，
      * 官方地址排在最后作为回退。
      */
-    public static final List<String> ACCELERATORS = Collections.unmodifiableList(Arrays.asList(
-            "https://ghfast.top/",
-            "https://gh-proxy.org/",
-            "https://gh-proxy.com/",
-            "https://ghproxy.net/"
-    ));
+    public static final List<String> ACCELERATORS =
+            GithubAcceleratorStore.DEFAULTS;
 
     /** 清单检查总时间预算，避免所有线路黑洞时把一次检查拖成几分钟。 */
     public static final long CHECK_BUDGET_MS = 40_000L;
@@ -97,7 +93,7 @@ public final class UpdateSources {
         LinkedHashSet<String> ordered = new LinkedHashSet<>();
         for (String address : base) {
             if (isDirectGitHub(address)) {
-                for (String accelerator : ACCELERATORS) {
+                for (String accelerator : accelerators()) {
                     String wrapped = wrap(accelerator, address);
                     if (wrapped != null) {
                         ordered.add(wrapped);
@@ -130,7 +126,7 @@ public final class UpdateSources {
         LinkedHashSet<String> ordered = new LinkedHashSet<>();
         for (String address : safePublished) {
             if (isDirectGitHub(address)) {
-                for (String accelerator : ACCELERATORS) {
+                for (String accelerator : accelerators()) {
                     String wrapped = wrap(accelerator, address);
                     if (wrapped != null) {
                         ordered.add(wrapped);
@@ -159,8 +155,14 @@ public final class UpdateSources {
     public static boolean isDirectGitHub(String address) {
         String host = host(address);
         return "raw.githubusercontent.com".equals(host)
+                || "api.github.com".equals(host)
                 || "github.com".equals(host)
                 || "www.github.com".equals(host);
+    }
+
+    /** 下载与应用更新同样遵循设置页中的加速站顺序。 */
+    private static List<String> accelerators() {
+        return GithubAcceleratorStore.load(null);
     }
 
     /** 宽限期后平均速率低于 {@link #SLOW_LINE_BYTES_PER_SECOND} 即判定过慢。 */

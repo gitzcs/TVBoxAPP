@@ -142,7 +142,7 @@ public final class RepoScanner {
      * 探测仓库默认分支：先试 {@code main}，再试 {@code master}。
      *
      * <p>只在种子仓库没写分支时才调用。用 raw 上的 README 探路（不走 API、不消耗配额），
-     * raw 不可达时（部分网络屏蔽 GitHub）改走 jsDelivr 镜像；两次请求都失败就回落到 {@code main}。
+     * 不可达时使用设置中的加速站；两种分支都失败就回落到 {@code main}。
      */
     public static String detectBranch(String fullName) {
         for (String branch : new String[]{"main", "master"}) {
@@ -153,21 +153,10 @@ public final class RepoScanner {
         return "main";
     }
 
-    /** 用 README 探测分支是否存在；优先走 GitHub 加速镜像，再回退官方 raw 与 jsDelivr，404 说明分支确实不存在。 */
+    /** 用共享下载器读取 README，避免加速站的 404 被误当作官方分支不存在。 */
     private static boolean branchReachable(String fullName, String branch) {
         String raw = rawUrl(fullName, branch, "README.md");
-        List<String> urls = SourceFinder.mirrorsFor(raw);
-        urls.add(raw);
-        for (String url : urls) {
-            FinderResult r = FinderHttp.get(url, null, FinderHttp.PROBE_TIMEOUT_SECONDS);
-            if (r.isOk()) {
-                return true;
-            }
-            if (r.isNotFound()) {
-                return false;
-            }
-        }
-        return false;
+        return GithubMirrorFetcher.fetchText(raw, FinderHttp.PROBE_TIMEOUT_SECONDS).isOk();
     }
 
     /** 一次扫描的结果。 */
@@ -210,7 +199,8 @@ public final class RepoScanner {
         String path = "/search/repositories?q="
                 + enc(query.trim()) + "&sort=stars&per_page=" + Math.max(1, Math.min(max * 2, 20));
         String url = API + path;
-        FinderResult r = FinderHttp.get(url, githubHeaders(), FinderHttp.PROBE_TIMEOUT_SECONDS);
+        FinderResult r = GithubMirrorFetcher.fetchText(url, githubHeaders(),
+                FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!r.isOk()) {
             LOG.w("GitHub 搜索失败（将降级到内置索引）：" + r.getMessage());
             return out;
@@ -351,7 +341,8 @@ public final class RepoScanner {
     }
 
     private List<String> listByGithubTree(String fullName, String branch, List<String> notes) {
-        FinderResult r = FinderHttp.get(apiTreeUrl(fullName, branch), githubHeaders(),
+        FinderResult r = GithubMirrorFetcher.fetchText(
+                apiTreeUrl(fullName, branch), githubHeaders(),
                 FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!r.isOk()) {
             notes.add("文件树 API 不可用（多被限流）");
@@ -428,28 +419,11 @@ public final class RepoScanner {
             if (Thread.currentThread().isInterrupted()) {
                 break;
             }
-            // 优先经 GitHub 加速镜像获取 README，再回退官方 raw（控制最多 3 条线路、每条 5 秒，避免无 README 仓库卡死扫描）
+            // 与直播表、配置下载共用加速站、错误页检测和总超时预算。
             String raw = rawUrl(fullName, branch, file);
-            List<String> allMirrors = SourceFinder.mirrorsFor(raw);
-            List<String> urls = new ArrayList<>();
-            int mirrorCap = Math.min(3, allMirrors.size());
-            for (int i = 0; i < mirrorCap; i++) {
-                urls.add(allMirrors.get(i));
-            }
-            urls.add(raw);
-            for (String url : urls) {
-                if (Thread.currentThread().isInterrupted()) {
-                    break;
-                }
-                FinderResult r = FinderHttp.get(url, null, 5);
-                if (!r.isOk()) {
-                    if (r.isNotFound()) {
-                        break; // 文件确定不存在，镜像也不必再试
-                    }
-                    continue;
-                }
+            FinderResult r = GithubMirrorFetcher.fetchText(raw, 5);
+            if (r.isOk()) {
                 out.addAll(extractConfigUrls(r.getData()));
-                break; // 读到第一个就够
             }
             if (!out.isEmpty()) {
                 break;

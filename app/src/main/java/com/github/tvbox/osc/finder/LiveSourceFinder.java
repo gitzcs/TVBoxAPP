@@ -247,12 +247,19 @@ public final class LiveSourceFinder {
     }
 
     private final LiveSourceIndex index;
+    private final Context appContext;
 
     public LiveSourceFinder(Context context) {
-        this(LiveSourceIndex.fromAssets(context.getApplicationContext()));
+        this(context.getApplicationContext(),
+                LiveSourceIndex.fromAssets(context.getApplicationContext()));
     }
 
     public LiveSourceFinder(LiveSourceIndex index) {
+        this(null, index);
+    }
+
+    private LiveSourceFinder(Context context, LiveSourceIndex index) {
+        this.appContext = context;
         this.index = index == null ? new LiveSourceIndex() : index;
     }
 
@@ -875,6 +882,38 @@ public final class LiveSourceFinder {
     private void discoverGithub(Map<String, String> sources, Progress progress) {
         LiveSourceIndex.Discovery cfg = index.getGithub();
         Map<String, String[]> repos = new LinkedHashMap<>();
+        // 与点播共用 bdnb.cn 等索引站；只使用直播查询词和直播仓库筛选。
+        if (appContext != null) {
+            SourceIndex sourceIndex = SourceIndex.fromAssets(appContext);
+            new IndexSiteStore(appContext).apply(sourceIndex);
+            List<SourceIndex.IndexSite> sites = sourceIndex.indexSites();
+            for (int s = 0; s < sites.size() && repos.size() < MAX_REMOTE_REPOS; s++) {
+                SourceIndex.IndexSite site = sites.get(s);
+                int queryLimit = Math.min(3, cfg.getQueries().size());
+                for (int q = 0; q < queryLimit && repos.size() < MAX_REMOTE_REPOS; q++) {
+                    String query = cfg.getQueries().get(q);
+                    stage(progress, "搜索 " + site.getName() + "（索引站）：" + query);
+                    SearchIndexScanner.Result result = SearchIndexScanner.searchLive(
+                            site, query, MAX_REMOTE_REPOS - repos.size());
+                    if (!result.isOk()) {
+                        LOG.w("直播索引站搜索失败（" + site.getName() + "）："
+                                + result.message());
+                        break;
+                    }
+                    for (RepoScanner.Repo repo : result.repos()) {
+                        if (repos.size() >= MAX_REMOTE_REPOS) {
+                            break;
+                        }
+                        String[] value = new String[]{repo.fullName(),
+                                repo.branch() == null || repo.branch().isEmpty()
+                                        ? "main" : repo.branch()};
+                        if (!repos.containsKey(value[0])) {
+                            repos.put(value[0], value);
+                        }
+                    }
+                }
+            }
+        }
         for (String query : cfg.getQueries()) {
             if (repos.size() >= MAX_REMOTE_REPOS) {
                 break;
@@ -908,32 +947,16 @@ public final class LiveSourceFinder {
         String endpoint = "https://api.github.com/search/repositories?q="
                 + encode(query.trim()) + "&sort=stars&per_page="
                 + Math.max(1, Math.min(max * 2, 8));
-        FinderResult result = FinderHttp.get(endpoint,
+        FinderResult result = GithubMirrorFetcher.fetchText(endpoint,
                 Collections.singletonMap("Accept", "application/vnd.github+json"),
                 FinderHttp.PROBE_TIMEOUT_SECONDS);
         if (!result.isOk()) {
             return repos;
         }
-        try {
-            JsonObject root = JsonParser.parseString(result.getData()).getAsJsonObject();
-            JsonArray items = root.getAsJsonArray("items");
-            if (items == null) {
-                return repos;
-            }
-            for (JsonElement item : items) {
-                if (!item.isJsonObject() || repos.size() >= max) {
-                    break;
-                }
-                JsonObject obj = item.getAsJsonObject();
-                if (!obj.has("full_name") || !obj.get("full_name").isJsonPrimitive()) {
-                    continue;
-                }
-                String branch = obj.has("default_branch")
-                        && obj.get("default_branch").isJsonPrimitive()
-                        ? obj.get("default_branch").getAsString() : "main";
-                repos.add(new String[]{obj.get("full_name").getAsString(), branch});
-            }
-        } catch (Throwable ignored) {
+        for (RepoScanner.Repo repo : SearchIndexScanner.filterLiveRepos(
+                SearchIndexScanner.parseRepos(result.getData(), max * 2), max)) {
+            repos.add(new String[]{repo.fullName(),
+                    repo.branch() == null || repo.branch().isEmpty() ? "main" : repo.branch()});
         }
         return repos;
     }
