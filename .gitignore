@@ -85,6 +85,10 @@ crash-*.log
 .temp/
 .py/
 
+# 本地设备排查产物，后续统一放入 .temp/
+/live-home.png
+/window.xml
+
 # ---------- 签名文件 ----------
 # keystore 不入库；上游自带的公开弱口令 keystore 也一并排除
 *.jks
