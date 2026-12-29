@@ -6,6 +6,7 @@ package com.github.tvbox.osc.util;
  * @description:
  */
 public class HawkConfig {
+    public static final String LIVE_CHANNEL_ID = "last_live_channel_id";
     public static final String API_URL = "api_url";
     public static final String EPG_URL = "epg_url";
     public static final String SHOW_PREVIEW = "show_preview";

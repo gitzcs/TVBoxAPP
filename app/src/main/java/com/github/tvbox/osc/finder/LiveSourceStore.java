@@ -266,6 +266,7 @@ public final class LiveSourceStore {
     /** 返回当前本地直播源对应的显示名称；旧文件会顺便迁移到列表索引。 */
     public static synchronized String nameForLocalSource(Context context,
                                                          String localUrl) {
+        if (LiveFavoriteStore.isFavoriteSource(localUrl)) return LiveFavoriteStore.NAME;
         if (!isLocal(localUrl)) {
             return "";
         }

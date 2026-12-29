@@ -46,6 +46,8 @@ import com.github.tvbox.osc.bean.LiveEpgDate;
 import com.github.tvbox.osc.bean.LivePlayerManager;
 import com.github.tvbox.osc.bean.LiveSettingGroup;
 import com.github.tvbox.osc.bean.LiveSettingItem;
+import com.github.tvbox.osc.finder.LiveFavoriteStore;
+import com.github.tvbox.osc.finder.LiveSourceStore;
 import com.github.tvbox.osc.player.controller.LiveController;
 import com.github.tvbox.osc.ui.adapter.LiveChannelGroupAdapter;
 import com.github.tvbox.osc.ui.adapter.LiveChannelItemAdapter;
@@ -55,6 +57,8 @@ import com.github.tvbox.osc.ui.adapter.LiveSettingGroupAdapter;
 import com.github.tvbox.osc.ui.adapter.LiveSettingItemAdapter;
 import com.github.tvbox.osc.ui.adapter.MyEpgAdapter;
 import com.github.tvbox.osc.ui.dialog.LivePasswordDialog;
+import com.github.tvbox.osc.ui.dialog.LiveFavoriteDialog;
+import com.github.tvbox.osc.ui.dialog.TipDialog;
 import com.github.tvbox.osc.ui.tv.widget.ViewObj;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.EpgUtil;
@@ -65,6 +69,7 @@ import com.github.tvbox.osc.util.OkGoHelper;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.util.live.TxtSubscribe;
+import com.github.tvbox.osc.util.live.LiveChannelNavigator;
 import com.google.gson.JsonArray;
 import org.apache.commons.lang3.StringUtils;
 
@@ -136,6 +141,11 @@ public class LivePlayActivity extends BaseActivity {
     private TvRecyclerView mLiveChannelView;
     private LiveChannelGroupAdapter liveChannelGroupAdapter;
     private LiveChannelItemAdapter liveChannelItemAdapter;
+    private TextView btnChannelFavorite;
+    private TextView tvFavoriteChannel;
+    private TextView btnPlayingChannelFavorite;
+    private TextView tvPlayingFavoriteChannel;
+    private LiveChannelItem drawerFavoriteChannel;
 
     private LinearLayout tvRightSettingLayout;
     private TvRecyclerView mSettingGroupView;
@@ -427,6 +437,7 @@ public class LivePlayActivity extends BaseActivity {
         initLiveChannelView();
         initSettingGroupView();
         initSettingItemView();
+        initFavoriteControls();
         initLiveChannelList();
         initLiveSettingGroupList();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE,true);
@@ -1228,10 +1239,64 @@ public class LivePlayActivity extends BaseActivity {
     private final Handler mmHandler = new Handler();
     private Runnable mLongPressRunnable;
     private static final long LONG_PRESS_DELAY = 800;
+    private final ExecutorService favoriteExecutor = Executors.newSingleThreadExecutor();
+    private java.util.Set<String> favoriteIds = new java.util.HashSet<>();
+    private String favoriteSourceKey = "";
+    private String favoriteSourceName = "直播源";
+    private String playingLiveApiUrl = "";
+    private boolean favoriteStoreReady;
+    private boolean favoriteWritePending;
+    private boolean favoriteConfirmationVisible;
+    private int channelPressPosition = -1;
+    private boolean channelPressLong;
+    private long channelPressDownTime;
+    private String preparedFavoriteConfig = "";
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int keyCode = event.getKeyCode();
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && tvLeftChannelListLayout.getVisibility() == View.VISIBLE
+                    && isFocusInView(mLiveChannelView)) {
+                if (event.getRepeatCount() == 0) {
+                    channelPressPosition = getFocusedRecyclerPosition(mLiveChannelView);
+                    channelPressLong = false;
+                    channelPressDownTime = event.getEventTime();
+                    mHandler.removeCallbacks(mHideChannelListRun);
+                }
+                if (event.isLongPress()) channelPressLong = true;
+                return true;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && channelPressPosition >= 0) {
+                int position = channelPressPosition;
+                channelPressPosition = -1;
+                if (!event.isCanceled()) {
+                    // 部分模拟器抬键时重置 downTime，使用首次按下事件的时间计算持续时长。
+                    if (channelPressLong || event.getEventTime() - channelPressDownTime >= LONG_PRESS_DELAY) {
+                        showFavoriteAction(position);
+                    } else {
+                        clickLiveChannel(position);
+                    }
+                }
+                mHandler.postDelayed(mHideChannelListRun, postTimeout);
+                return true;
+            }
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (tvLeftChannelListLayout.getVisibility() == View.VISIBLE
+                    && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isFocusInView(mLiveChannelView)
+                    && getFocusedRecyclerPosition(mLiveChannelView) == liveChannelItemAdapter.getItemCount() - 1
+                    && btnChannelFavorite.isEnabled()) {
+                btnChannelFavorite.requestFocus();
+                return true;
+            }
+            if (tvRightSettingLayout.getVisibility() == View.VISIBLE
+                    && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isFocusInView(mSettingItemView)
+                    && getFocusedRecyclerPosition(mSettingItemView) == liveSettingItemAdapter.getItemCount() - 1
+                    && btnPlayingChannelFavorite.isEnabled()) {
+                btnPlayingChannelFavorite.requestFocus();
+                return true;
+            }
             if (tvLeftChannelListLayout.getVisibility() == View.VISIBLE) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && isFocusInView(mChannelGroupView)) {
                     focusChannelFromSelectedGroup();
@@ -1245,7 +1310,8 @@ public class LivePlayActivity extends BaseActivity {
                     divLoadEpgLeft(null);
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !isFocusInView(mLiveChannelView) && !isFocusInView(mRightEpgList)) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !isFocusInView(mLiveChannelView)
+                        && !isFocusInView(mRightEpgList) && !btnChannelFavorite.hasFocus()) {
                     focusCurrentGroupInMenu();
                     return true;
                 }
@@ -1307,7 +1373,7 @@ public class LivePlayActivity extends BaseActivity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) && event.getRepeatCount() == 0) {
+        if (!isListOrSettingLayoutVisible() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) && event.getRepeatCount() == 0) {
             mLongPressRunnable = new Runnable() {
                 @Override
                 public void run() {
@@ -1343,6 +1409,8 @@ public class LivePlayActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        channelPressPosition = -1;
+        if (mLongPressRunnable != null) mmHandler.removeCallbacks(mLongPressRunnable);
         if (mVideoView != null && !exitingLivePlay) {
             mVideoView.pause();
         }
@@ -1351,6 +1419,7 @@ public class LivePlayActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        favoriteExecutor.shutdown();
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false);
         hideSwitchChannelSnapshot();
         if (mVideoView != null) {
@@ -1380,6 +1449,8 @@ public class LivePlayActivity extends BaseActivity {
                 });
             }
             refreshChannelList(currentChannelGroupIndex);
+            drawerFavoriteChannel = currentLiveChannelItem;
+            updateFavoriteControls();
 
             mHandler.postDelayed(mFocusCurrentChannelAndShowChannelList, 50);
         }
@@ -1451,6 +1522,12 @@ public class LivePlayActivity extends BaseActivity {
     private boolean isFocusInView(View view) {
         View focused = getCurrentFocus();
         return focused != null && view != null && (focused == view || isChildOf(view, focused));
+    }
+
+    private int getFocusedRecyclerPosition(TvRecyclerView recyclerView) {
+        View focused = recyclerView.findFocus();
+        View item = focused == null ? null : recyclerView.findContainingItemView(focused);
+        return item == null ? recyclerView.getSelectedPosition() : recyclerView.getChildAdapterPosition(item);
     }
 
     private boolean isChildOf(View parent, View child) {
@@ -1648,7 +1725,8 @@ public class LivePlayActivity extends BaseActivity {
     private HashMap<String, String> liveChannelHeader() {
         if (currentLiveChannelItem == null) return liveWebHeader();
         HashMap<String, String> header = new HashMap<>();
-        HashMap<String, String> liveHeader = liveWebHeader();
+        HashMap<String, String> liveHeader = LiveFavoriteStore.isFavoriteSource(playingLiveApiUrl)
+                ? null : liveWebHeader();
         if (liveHeader != null) header.putAll(liveHeader);
         if (currentLiveChannelItem.getHeaders() != null) {
             header.putAll(currentLiveChannelItem.getHeaders());
@@ -1798,6 +1876,7 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {
+        if (channelGroupIndex < 0 || liveChannelIndex < 0) return false;
         if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)
                 || (changeSource && currentLiveChannelItem.getSourceNum() == 1)) {
            // showChannelInfo();
@@ -1815,6 +1894,19 @@ public class LivePlayActivity extends BaseActivity {
             currentLiveChannelIndex = liveChannelIndex;
             currentLiveChannelItem = getLiveChannels(currentChannelGroupIndex).get(currentLiveChannelIndex);
             Hawk.put(HawkConfig.LIVE_CHANNEL, currentLiveChannelItem.getChannelName());
+            Hawk.put(HawkConfig.LIVE_CHANNEL_ID, LiveFavoriteStore.key(favoriteSourceKey, currentLiveChannelItem));
+        }
+        drawerFavoriteChannel = currentLiveChannelItem;
+        updateFavoriteControls();
+        epgStringAddress = currentLiveChannelItem.getChannelEpg().isEmpty()
+                ? getConfiguredEpgAddress() : currentLiveChannelItem.getChannelEpg();
+        if (LiveFavoriteStore.isFavoriteSource(playingLiveApiUrl)) {
+            JsonObject config = currentLiveChannelItem.getFavoriteConfig();
+            String configKey = config == null ? "{}" : config.toString();
+            if (!configKey.equals(preparedFavoriteConfig)) {
+                ApiConfig.get().prepareFavoriteSource(config == null ? new JsonObject() : config);
+                preparedFavoriteConfig = configKey;
+            }
         }
 
         channel_Name = currentLiveChannelItem;
@@ -1920,6 +2012,7 @@ public class LivePlayActivity extends BaseActivity {
             //重新载入默认状态
             ApiConfig.get().refreshLiveApiHistoryItems();
             loadCurrentSourceList();
+            updateFavoriteControls();
             liveSettingGroupAdapter.setNewData(getVisibleLiveSettingGroupList());
             liveSettingGroupAdapter.setSelectedGroupIndex(-1);
             int settingGroupIndex = getDefaultSettingGroupIndex();
@@ -2474,6 +2567,8 @@ public class LivePlayActivity extends BaseActivity {
                 mHandler.postDelayed(mHideChannelListRun, postTimeout);
                 liveChannelGroupAdapter.setFocusedGroupIndex(-1);
                 liveChannelItemAdapter.setFocusedChannelIndex(position);
+                drawerFavoriteChannel = liveChannelItemAdapter.getItem(position);
+                updateFavoriteControls();
             }
 
             @Override
@@ -2491,9 +2586,279 @@ public class LivePlayActivity extends BaseActivity {
                 clickLiveChannel(position);
             }
         });
+        liveChannelItemAdapter.setOnItemLongClickListener((adapter, view, position) -> {
+            showFavoriteAction(position);
+            return true;
+        });
+    }
+
+    private void loadFavoriteState() {
+        final String sourceKey = favoriteSourceKey;
+        final String sourceUrl = playingLiveApiUrl;
+        final String configuredName = DefaultConfig.safeJsonString(
+                ApiConfig.get().getLiveSourceForFavorites(), "name", "");
+        favoriteStoreReady = false;
+        updateFavoriteControls();
+        favoriteExecutor.execute(() -> {
+            try {
+                final java.util.Set<String> ids = LiveFavoriteStore.ids(getApplicationContext());
+                String name = configuredName;
+                if (name.isEmpty()) name = LiveSourceStore.nameForLocalSource(getApplicationContext(), sourceUrl);
+                if (name.isEmpty()) {
+                    String host = Uri.parse(sourceUrl).getHost();
+                    name = host == null || host.isEmpty() ? "直播源" : host;
+                }
+                final String displayName = name;
+                mHandler.post(() -> {
+                    if (isFinishing() || isDestroyed() || !sourceKey.equals(favoriteSourceKey)) return;
+                    favoriteIds = ids;
+                    favoriteSourceName = displayName;
+                    favoriteStoreReady = true;
+                    updateFavoriteStars();
+                });
+            } catch (java.io.IOException error) {
+                mHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "收藏读取失败，已保留原文件，请重试", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void updateFavoriteStars() {
+        for (LiveChannelGroup group : liveChannelGroupList) {
+            if (group.getLiveChannels() == null) continue;
+            for (LiveChannelItem channel : group.getLiveChannels()) {
+                channel.setFavorite(favoriteIds.contains(LiveFavoriteStore.key(favoriteSourceKey, channel)));
+            }
+        }
+        if (liveChannelItemAdapter != null) liveChannelItemAdapter.notifyDataSetChanged();
+        updateFavoriteControls();
+    }
+
+    private void initFavoriteControls() {
+        btnChannelFavorite = findViewById(R.id.btnChannelFavorite);
+        tvFavoriteChannel = findViewById(R.id.tvFavoriteChannel);
+        btnPlayingChannelFavorite = findViewById(R.id.btnPlayingChannelFavorite);
+        tvPlayingFavoriteChannel = findViewById(R.id.tvPlayingFavoriteChannel);
+        btnChannelFavorite.setOnClickListener(view -> confirmFavorite(drawerFavoriteChannel));
+        btnPlayingChannelFavorite.setOnClickListener(view -> confirmFavorite(currentLiveChannelItem));
+        btnChannelFavorite.setOnFocusChangeListener((view, focused) -> {
+            if (focused) restartFavoriteDrawerTimeout(false);
+        });
+        btnPlayingChannelFavorite.setOnFocusChangeListener((view, focused) -> {
+            if (focused) restartFavoriteDrawerTimeout(true);
+        });
+        btnChannelFavorite.setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            restartFavoriteDrawerTimeout(false);
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                int index = indexOfChannel(liveChannelItemAdapter.getData(), drawerFavoriteChannel);
+                if (index >= 0) focusRecyclerPosition(mLiveChannelView, index);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                focusCurrentGroupInMenu();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                divLoadEpgRight(null);
+                return true;
+            }
+            return false;
+        });
+        btnPlayingChannelFavorite.setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            restartFavoriteDrawerTimeout(true);
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && liveSettingItemAdapter.getItemCount() > 0) {
+                focusRecyclerPosition(mSettingItemView, liveSettingItemAdapter.getItemCount() - 1);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                int position = liveSettingGroupAdapter.findPositionByGroupIndex(
+                        liveSettingGroupAdapter.getSelectedGroupIndex());
+                if (position >= 0) focusRecyclerPosition(mSettingGroupView, position);
+                return true;
+            }
+            return false;
+        });
+        updateFavoriteControls();
+    }
+
+    private void restartFavoriteDrawerTimeout(boolean settings) {
+        Runnable hide = settings ? mHideSettingLayoutRun : mHideChannelListRun;
+        mHandler.removeCallbacks(hide);
+        mHandler.postDelayed(hide, postTimeout);
+    }
+
+    private void updateFavoriteControls() {
+        if (btnChannelFavorite == null) return;
+        if (liveChannelItemAdapter == null
+                || indexOfChannel(liveChannelItemAdapter.getData(), drawerFavoriteChannel) < 0) {
+            drawerFavoriteChannel = null;
+        }
+        updateFavoriteControl(btnChannelFavorite, tvFavoriteChannel, drawerFavoriteChannel, false);
+        updateFavoriteControl(btnPlayingChannelFavorite, tvPlayingFavoriteChannel, currentLiveChannelItem, true);
+    }
+
+    private void updateFavoriteControl(TextView button, TextView label, LiveChannelItem channel, boolean playing) {
+        boolean remove = channel != null && favoriteIds.contains(LiveFavoriteStore.key(favoriteSourceKey, channel));
+        button.setText(favoriteWritePending ? "正在保存收藏…" :
+                (remove ? "取消收藏" : "收藏") + (playing ? "当前播放频道" : "频道"));
+        button.setEnabled(channel != null && favoriteStoreReady && !favoriteWritePending);
+        button.setAlpha(button.isEnabled() ? 1f : 0.5f);
+        String name = channel == null ? "暂无频道" : channel.getChannelName();
+        if (channel != null && !channel.getFavoriteSource().isEmpty()) name += " · " + channel.getFavoriteSource();
+        label.setText((playing ? "当前播放：" : "选中频道：") + name);
+    }
+
+    private boolean canChangeFavorite(LiveChannelItem channel) {
+        if (channel == null || favoriteWritePending) return false;
+        if (!favoriteStoreReady) {
+            Toast.makeText(this, "收藏正在读取，请稍后重试", Toast.LENGTH_SHORT).show();
+            loadFavoriteState();
+            return false;
+        }
+        for (LiveChannelGroup group : liveChannelGroupList) {
+            if (group.getLiveChannels() != null && indexOfChannel(group.getLiveChannels(), channel) >= 0) {
+                if (group.getGroupPassword().isEmpty()) return true;
+                Toast.makeText(this, "加密分组频道暂不支持收藏", Toast.LENGTH_SHORT).show();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // LiveChannelItem.equals 仅比较名称和当前线路，此处须区分跨源同名频道及旧列表对象。
+    private int indexOfChannel(List<LiveChannelItem> channels, LiveChannelItem channel) {
+        if (channel != null) {
+            for (int i = 0; i < channels.size(); i++) {
+                if (channels.get(i) == channel) return i;
+            }
+        }
+        return -1;
+    }
+
+    private void showFavoriteAction(int position) {
+        if (position < 0 || position >= liveChannelItemAdapter.getItemCount()) return;
+        LiveChannelItem channel = liveChannelItemAdapter.getItem(position);
+        if (!canChangeFavorite(channel)) return;
+        drawerFavoriteChannel = channel;
+        updateFavoriteControls();
+        mHandler.removeCallbacks(mHideChannelListRun);
+        LiveFavoriteDialog dialog = new LiveFavoriteDialog(this, channel.getChannelName(),
+                channel.isFavorite(), () -> confirmFavorite(channel));
+        dialog.setOnDismissListener(ignored -> {
+            if (!favoriteConfirmationVisible) restartFavoriteDrawerTimeout(false);
+        });
+        dialog.show();
+    }
+
+    private void confirmFavorite(LiveChannelItem channel) {
+        if (!canChangeFavorite(channel)) return;
+        final String sourceKey = favoriteSourceKey;
+        boolean remove = favoriteIds.contains(LiveFavoriteStore.key(sourceKey, channel));
+        String action = remove ? "取消收藏" : "收藏频道";
+        String message = remove
+                ? "确定将“" + channel.getChannelName() + "”从直播收藏中移除？"
+                : "确定将“" + channel.getChannelName() + "”加入直播收藏？";
+        TipDialog confirm = new TipDialog(this, message, "取消", "确认" + action, new TipDialog.OnListener() {
+            @Override public void left() { }
+            @Override public void cancel() { }
+            @Override public void right() {
+                if (sourceKey.equals(favoriteSourceKey)) toggleFavorite(channel);
+            }
+        });
+        mHandler.removeCallbacks(mHideChannelListRun);
+        mHandler.removeCallbacks(mHideSettingLayoutRun);
+        favoriteConfirmationVisible = true;
+        confirm.setOnDismissListener(ignored -> {
+            favoriteConfirmationVisible = false;
+            restartFavoriteDrawerTimeout(false);
+            restartFavoriteDrawerTimeout(true);
+        });
+        confirm.show();
+        confirm.findViewById(R.id.leftBtn).setFocusableInTouchMode(true);
+        confirm.findViewById(R.id.leftBtn).requestFocus();
+    }
+
+    private void toggleFavorite(LiveChannelItem channel) {
+        if (favoriteWritePending) return;
+        final String sourceKey = favoriteSourceKey;
+        final String id = LiveFavoriteStore.key(sourceKey, channel);
+        final boolean remove = favoriteIds.contains(id);
+        final JsonObject snapshot = LiveFavoriteStore.snapshot(sourceKey, favoriteSourceName, channel);
+        if (!remove) {
+            HashMap<String, String> headers = new HashMap<>();
+            if (!LiveFavoriteStore.isFavoriteSource(playingLiveApiUrl) && liveWebHeader() != null) {
+                headers.putAll(liveWebHeader());
+            }
+            headers.putAll(channel.getHeaders());
+            JsonObject header = new JsonObject();
+            for (java.util.Map.Entry<String, String> entry : headers.entrySet()) {
+                header.addProperty(entry.getKey(), entry.getValue());
+            }
+            snapshot.add("header", header);
+            if (channel.getChannelEpg().isEmpty()) snapshot.addProperty("epg", getConfiguredEpgAddress());
+            JsonObject config = ApiConfig.get().getLiveSourceForFavorites();
+            if (channel.isEmptyCatchup() && catchup != null) snapshot.add("catchup", catchup.deepCopy());
+            if (channel.getChannelLogo().isEmpty() && logoUrl != null && !logoUrl.isEmpty()
+                    && !"false".equals(logoUrl)) {
+                snapshot.addProperty("logo", logoUrl.replace("{name}", channel.getChannelName()));
+            }
+            snapshot.add("favoriteConfig", config);
+        }
+        favoriteWritePending = true;
+        updateFavoriteControls();
+        favoriteExecutor.execute(() -> {
+            try {
+                if (remove) LiveFavoriteStore.remove(getApplicationContext(), id);
+                else LiveFavoriteStore.add(getApplicationContext(), snapshot);
+                final java.util.Set<String> ids = LiveFavoriteStore.ids(getApplicationContext());
+                mHandler.post(() -> {
+                    favoriteWritePending = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    favoriteIds = ids;
+                    Toast.makeText(this, remove ? "已取消收藏" : "已保存到直播收藏", Toast.LENGTH_SHORT).show();
+                    if (!sourceKey.equals(favoriteSourceKey)) return;
+                    updateFavoriteStars();
+                    if (remove && LiveFavoriteStore.isFavoriteSource(playingLiveApiUrl)) {
+                        refreshFavoritePlaylistAfterRemoval(id);
+                    }
+                });
+            } catch (java.io.IOException error) {
+                mHandler.post(() -> {
+                    favoriteWritePending = false;
+                    if (!isFinishing() && !isDestroyed()) {
+                        updateFavoriteControls();
+                        Toast.makeText(this, "收藏保存失败，请重试", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void refreshFavoritePlaylistAfterRemoval(String removedId) {
+        LiveChannelItem preferred = currentLiveChannelItem;
+        if (preferred == null || removedId.equals(preferred.getFavoriteId())) {
+            preferred = null;
+            for (LiveChannelGroup group : liveChannelGroupList) {
+                for (LiveChannelItem channel : group.getLiveChannels()) {
+                    if (!removedId.equals(channel.getFavoriteId())) { preferred = channel; break; }
+                }
+                if (preferred != null) break;
+            }
+        }
+        if (preferred != null) Hawk.put(HawkConfig.LIVE_CHANNEL_ID, preferred.getFavoriteId());
+        refreshLiveChannelListAndPlay(preferred == null ? "" : preferred.getChannelName(),
+                preferred == null ? -1 : preferred.getSourceIndex());
     }
 
     private void clickLiveChannel(int position) {
+        drawerFavoriteChannel = position >= 0 && position < liveChannelItemAdapter.getItemCount()
+                ? liveChannelItemAdapter.getItem(position) : null;
+        updateFavoriteControls();
         if (tvLeftChannelListLayout.getVisibility() == View.VISIBLE) {
             mHandler.removeCallbacks(mHideChannelListRun);
             mHandler.postDelayed(mHideChannelListRun, postTimeout);
@@ -2704,9 +3069,13 @@ public class LivePlayActivity extends BaseActivity {
                 refreshLiveChannelListAndPlay(currentChannelName, currentSourceIndex);
                 break;
             case 6: {//配置切换
-                ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
+                ArrayList<String> history = HistoryHelper.getLiveApiHistory();
                 if (history.isEmpty() || position < 0 || position >= history.size()) break;
                 String value = history.get(position);
+                if (LiveFavoriteStore.isFavoriteSource(value) && (!favoriteStoreReady || favoriteIds.isEmpty())) {
+                    Toast.makeText(this, "暂无收藏，请在频道列表中长按确定键收藏频道", Toast.LENGTH_SHORT).show();
+                    break;
+                }
                 String oldLiveApi = Hawk.get(HawkConfig.LIVE_API_URL, "");
                 String configChannelName = getPreferredLiveRefreshChannelName();
                 int configSourceIndex = getPreferredLiveRefreshSourceIndex();
@@ -2797,7 +3166,7 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private int getCurrentLiveApiHistoryIndex() {
-        ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
+        ArrayList<String> history = HistoryHelper.getLiveApiHistory();
         if (history.isEmpty()) return -1;
         String current = Hawk.get(HawkConfig.LIVE_API_URL, "");
         int idx = history.indexOf(current);
@@ -3009,8 +3378,22 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private void applyLiveChannelGroups(List<LiveChannelGroup> groups) {
+        playingLiveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        String sourceUrl = playingLiveApiUrl.isEmpty() ? Hawk.get(HawkConfig.API_URL, "") : playingLiveApiUrl;
+        JsonObject source = ApiConfig.get().getLiveSourceForFavorites();
+        favoriteSourceKey = sourceUrl + "\n" + DefaultConfig.safeJsonString(source, "name", "")
+                + "\n" + DefaultConfig.safeJsonString(source, "url", "")
+                + "\n" + DefaultConfig.safeJsonString(source, "api", "");
+        preparedFavoriteConfig = "";
         liveChannelGroupList.clear();
         liveChannelGroupList.addAll(groups);
+        loadFavoriteState();
+        if (LiveFavoriteStore.isFavoriteSource(playingLiveApiUrl)
+                && (groups.isEmpty() || groups.get(0).getLiveChannels().isEmpty())) {
+            clearLiveChannelList();
+            Toast.makeText(this, "直播收藏为空，可按菜单键切换其他源并收藏频道", Toast.LENGTH_LONG).show();
+            return;
+        }
         showSuccess();
         initLiveState();
     }
@@ -3025,7 +3408,20 @@ public class LivePlayActivity extends BaseActivity {
         int lastChannelGroupIndex = -1;
         int lastLiveChannelIndex = -1;
         LiveChannelItem lastLiveChannelItem = null;
+        String lastChannelId = Hawk.get(HawkConfig.LIVE_CHANNEL_ID, "");
+        for (LiveChannelGroup group : liveChannelGroupList) {
+            for (LiveChannelItem channel : group.getLiveChannels()) {
+                if (lastChannelId.equals(LiveFavoriteStore.key(favoriteSourceKey, channel))) {
+                    lastChannelGroupIndex = group.getGroupIndex();
+                    lastLiveChannelIndex = channel.getChannelIndex();
+                    lastLiveChannelItem = channel;
+                    break;
+                }
+            }
+            if (lastChannelGroupIndex != -1) break;
+        }
         for (LiveChannelGroup liveChannelGroup : liveChannelGroupList) {
+            if (lastChannelGroupIndex != -1) break;
             ArrayList<LiveChannelItem> groupChannels = liveChannelGroup.getLiveChannels();
             if (groupChannels == null || groupChannels.isEmpty()) {
                 continue;
@@ -3303,6 +3699,10 @@ public class LivePlayActivity extends BaseActivity {
 
     private void loadChannelGroupData(int groupIndex) {
         liveChannelItemAdapter.setNewData(getLiveChannels(groupIndex));
+        int favoritePosition = groupIndex == currentChannelGroupIndex ? currentLiveChannelIndex : 0;
+        drawerFavoriteChannel = favoritePosition >= 0 && favoritePosition < liveChannelItemAdapter.getItemCount()
+                ? liveChannelItemAdapter.getItem(favoritePosition) : null;
+        updateFavoriteControls();
         if (groupIndex == currentChannelGroupIndex) {
             if (currentLiveChannelIndex > -1)
                 mLiveChannelView.scrollToPosition(currentLiveChannelIndex);
@@ -3384,41 +3784,8 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private Integer[] getNextChannel(int direction) {
-        int channelGroupIndex = currentChannelGroupIndex;
-        int liveChannelIndex = currentLiveChannelIndex;
-
-        //跨选分组模式下跳过加密频道分组（遥控器上下键换台/超时换源）
-        if (direction > 0) {
-            liveChannelIndex++;
-            if (liveChannelIndex >= getLiveChannels(channelGroupIndex).size()) {
-                liveChannelIndex = 0;
-                if (Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false)) {
-                    do {
-                        channelGroupIndex++;
-                        if (channelGroupIndex >= liveChannelGroupList.size())
-                            channelGroupIndex = 0;
-                    } while (!liveChannelGroupList.get(channelGroupIndex).getGroupPassword().isEmpty() || channelGroupIndex == currentChannelGroupIndex);
-                }
-            }
-        } else {
-            liveChannelIndex--;
-            if (liveChannelIndex < 0) {
-                if (Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false)) {
-                    do {
-                        channelGroupIndex--;
-                        if (channelGroupIndex < 0)
-                            channelGroupIndex = liveChannelGroupList.size() - 1;
-                    } while (!liveChannelGroupList.get(channelGroupIndex).getGroupPassword().isEmpty() || channelGroupIndex == currentChannelGroupIndex);
-                }
-                liveChannelIndex = getLiveChannels(channelGroupIndex).size() - 1;
-            }
-        }
-
-        Integer[] groupChannelIndex = new Integer[2];
-        groupChannelIndex[0] = channelGroupIndex;
-        groupChannelIndex[1] = liveChannelIndex;
-
-        return groupChannelIndex;
+        return LiveChannelNavigator.next(liveChannelGroupList, currentChannelGroupIndex,
+                currentLiveChannelIndex, direction, Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false));
     }
 
     private int getFirstNoPasswordChannelGroup() {
@@ -3652,6 +4019,8 @@ public class LivePlayActivity extends BaseActivity {
         }
         if (tvLeftChannelListLayout != null) tvLeftChannelListLayout.setVisibility(View.INVISIBLE);
         if (tvRightSettingLayout != null) tvRightSettingLayout.setVisibility(View.INVISIBLE);
+        drawerFavoriteChannel = null;
+        updateFavoriteControls();
     }
 
     private void setEmptyLiveChannelList() {
@@ -3660,6 +4029,7 @@ public class LivePlayActivity extends BaseActivity {
 
     private void setEmptyLiveChannelList(boolean releasePlayer) {
         clearLiveChannelList(releasePlayer);
+        if (LiveFavoriteStore.isFavoriteSource(Hawk.get(HawkConfig.LIVE_API_URL, ""))) return;
         if (tryNextLiveConfigAfterEmpty()) return;
 //        Toast.makeText(App.getInstance(), "源异常,请切换到其他源", Toast.LENGTH_SHORT).show();
     }

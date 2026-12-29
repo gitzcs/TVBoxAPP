@@ -453,10 +453,21 @@ public final class AutoSourceManager {
         liveUseExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                boolean ok = LiveSourceStore.isLocal(localUrl)
-                        && LiveSourceStore.read(appContext, localUrl) != null;
+                boolean ok;
+                if (LiveFavoriteStore.isFavoriteSource(localUrl)) {
+                    try {
+                        ok = LiveFavoriteStore.count(appContext) > 0;
+                    } catch (java.io.IOException error) {
+                        ok = false;
+                    }
+                } else {
+                    ok = LiveSourceStore.isLocal(localUrl)
+                            && LiveSourceStore.read(appContext, localUrl) != null;
+                }
                 finishLiveUse(ok, localUrl, revision, "已切换到本地保存的直播源",
-                        "本地直播表不存在，请重新查找或添加", callback);
+                        LiveFavoriteStore.isFavoriteSource(localUrl)
+                                ? "暂无可读取的收藏，请先在直播频道列表中长按确定键收藏频道"
+                                : "本地直播表不存在，请重新查找或添加", callback);
             }
         });
     }
@@ -815,6 +826,7 @@ public final class AutoSourceManager {
      */
     private boolean needsLiveSourceRepair(String liveUrl) {
         String current = liveUrl == null ? "" : liveUrl.trim();
+        if (LiveFavoriteStore.isFavoriteSource(current)) return false;
         if (shouldAutoApplyLiveSource(current, Hawk.get(HawkConfig.API_URL, ""))) {
             return true;
         }

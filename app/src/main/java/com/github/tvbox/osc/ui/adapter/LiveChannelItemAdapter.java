@@ -28,7 +28,9 @@ public class LiveChannelItemAdapter extends BaseQuickAdapter<LiveChannelItem, Ba
         TextView tvChannelNum = holder.getView(R.id.tvChannelNum);
         TextView tvChannel = holder.getView(R.id.tvChannelName);
         tvChannelNum.setText(String.format("%s", item.getChannelNum()));
-        tvChannel.setText(item.getChannelName());
+        String name = item.getChannelName();
+        if (!item.getFavoriteSource().isEmpty()) name += " · " + item.getFavoriteSource();
+        tvChannel.setText((item.isFavorite() ? "★ " : "") + name);
         tvChannelNum.setSelected(true);
         tvChannel.setSelected(true);
         int channelIndex = item.getChannelIndex();

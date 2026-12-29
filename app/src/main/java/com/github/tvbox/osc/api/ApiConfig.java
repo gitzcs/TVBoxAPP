@@ -19,6 +19,8 @@ import com.github.tvbox.osc.base.App;
 import com.github.tvbox.osc.bean.LiveChannelGroup;
 import com.github.tvbox.osc.bean.IJKCode;
 import com.github.tvbox.osc.bean.LiveChannelItem;
+import com.github.tvbox.osc.finder.LiveFavoriteStore;
+import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.bean.LiveSettingGroup;
 import com.github.tvbox.osc.bean.LiveSettingItem;
 import com.github.tvbox.osc.finder.LiveSourceStore;
@@ -281,6 +283,17 @@ public class ApiConfig {
             return;
         }
         final String liveApiUrl = apiUrl;
+        if (LiveFavoriteStore.isFavoriteSource(liveApiUrl)) {
+            try {
+                parseLiveText(liveApiUrl, LiveFavoriteStore.playlist(App.getInstance()));
+                loadedLiveConfigUrl = liveApiUrl;
+                loadedFavoriteRevision = LiveFavoriteStore.revision();
+                callback.success();
+            } catch (java.io.IOException error) {
+                callback.error("直播收藏读取失败，请返回源管理后重试");
+            }
+            return;
+        }
         if (LiveSourceStore.isLocal(liveApiUrl)) {
             String localContent = LiveSourceStore.read(App.getInstance(), liveApiUrl);
             if (localContent == null) {
@@ -357,10 +370,15 @@ public class ApiConfig {
         return liveChannelGroupList != null && !liveChannelGroupList.isEmpty();
     }
 
+    private long loadedFavoriteRevision = -1;
+
     public boolean shouldReloadLiveConfig() {
         String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
         if (apiUrl.isEmpty()) apiUrl = Hawk.get(HawkConfig.API_URL, "");
-        return liveChannelGroupList == null || liveChannelGroupList.isEmpty() || !apiUrl.equals(loadedLiveConfigUrl);
+        return liveChannelGroupList == null || liveChannelGroupList.isEmpty()
+                || !apiUrl.equals(loadedLiveConfigUrl)
+                || (LiveFavoriteStore.isFavoriteSource(apiUrl)
+                && loadedFavoriteRevision != LiveFavoriteStore.revision());
     }
 
     public static String getLiveGroupIndexKey() {
@@ -1121,7 +1139,10 @@ public class ApiConfig {
         Hawk.put(HawkConfig.EPG_URL, extractLiveTextEpg(content));
         Hawk.put(HawkConfig.LIVE_PLAY_TYPE, Hawk.get(HawkConfig.PLAY_TYPE, 2));
         Hawk.put(HawkConfig.LIVE_WEB_HEADER, null);
-        JsonArray livesArray = TxtSubscribe.parseToJsonArray(content);
+        // 收藏已保存完整频道快照，直接读取，避免普通订阅标准化丢失来源与身份字段。
+        JsonArray livesArray = LiveFavoriteStore.isFavoriteSource(apiUrl)
+                ? com.google.gson.JsonParser.parseString(content).getAsJsonArray()
+                : TxtSubscribe.parseToJsonArray(content);
         loadLives(livesArray);
         LOG.i("echo-live-text-config-----------load:" + apiUrl);
     }
@@ -1246,11 +1267,12 @@ public class ApiConfig {
     public void refreshLiveApiHistoryItems() {
         if (liveSettingGroupList.size() < 7) return;
         ArrayList<LiveSettingItem> liveSettingItemList = new ArrayList<>();
-        ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
+        ArrayList<String> history = HistoryHelper.getLiveApiHistory();
         for (int i = 0; i < history.size(); i++) {
             LiveSettingItem liveSettingItem = new LiveSettingItem();
             liveSettingItem.setItemIndex(i);
-            liveSettingItem.setItemName(history.get(i));
+            liveSettingItem.setItemName(LiveFavoriteStore.isFavoriteSource(history.get(i))
+                    ? LiveFavoriteStore.NAME : history.get(i));
             liveSettingItemList.add(liveSettingItem);
         }
         liveSettingGroupList.get(6).setLiveSettingItems(liveSettingItemList);
@@ -1277,6 +1299,11 @@ public class ApiConfig {
                 JsonObject obj = (JsonObject) channelElement;
                 LiveChannelItem liveChannelItem = new LiveChannelItem();
                 liveChannelItem.setChannelName(obj.get("name").getAsString().trim());
+                liveChannelItem.setFavoriteId(DefaultConfig.safeJsonString(obj, "favoriteId", ""));
+                liveChannelItem.setFavoriteSource(DefaultConfig.safeJsonString(obj, "favoriteSource", ""));
+                if (obj.has("favoriteConfig") && obj.get("favoriteConfig").isJsonObject()) {
+                    liveChannelItem.setFavoriteConfig(obj.getAsJsonObject("favoriteConfig").deepCopy());
+                }
                 liveChannelItem.setChannelLogo(DefaultConfig.safeJsonString(obj, "logo", ""));
                 liveChannelItem.setChannelEpg(DefaultConfig.safeJsonString(obj, "epg", ""));
                 liveChannelItem.setChannelUa(DefaultConfig.safeJsonString(obj, "ua", ""));
@@ -1326,7 +1353,15 @@ public class ApiConfig {
                 }
                 liveChannelItem.setChannelSourceNames(sourceNames);
                 liveChannelItem.setChannelUrls(sourceUrls);
-                if (mergeLiveChannel(liveChannelGroup.getLiveChannels(), liveChannelItem)) {
+                boolean added;
+                if (!liveChannelItem.getFavoriteId().isEmpty()) {
+                    // 跨源同名频道保留独立请求头与来源，不能按名字合并线路。
+                    liveChannelGroup.getLiveChannels().add(liveChannelItem);
+                    added = true;
+                } else {
+                    added = mergeLiveChannel(liveChannelGroup.getLiveChannels(), liveChannelItem);
+                }
+                if (added) {
                     liveChannelItem.setChannelIndex(channelIndex++);
                     liveChannelItem.setChannelNum(++channelNum);
                 }
@@ -1383,6 +1418,61 @@ public class ApiConfig {
         oldItem.setChannelSourceNames(oldSourceNames);
     }
 
+    public void prepareFavoriteSource(JsonObject livesOBJ) {
+        currentLiveSpider = "";
+        currentLivePyKey = "";
+        String api = DefaultConfig.safeJsonString(livesOBJ, "api", "");
+        String type = DefaultConfig.safeJsonString(livesOBJ, "type", isLiveSpiderApi(api) ? "3" : "0");
+        if(type.equals("3")){
+            String jarUrl = livesOBJ.has("jar")?livesOBJ.get("jar").getAsString().trim():"";
+            LOG.i("echo-liveApi1"+api);
+            if(api.contains(".py")){
+                LOG.i("echo-pyLoader.getSpider");
+                String ext="";
+                if(livesOBJ.has("ext") && (livesOBJ.get("ext").isJsonObject() || livesOBJ.get("ext").isJsonArray())){
+                    ext=livesOBJ.get("ext").toString();
+                }else {
+                    ext=DefaultConfig.safeJsonString(livesOBJ, "ext", "");
+                }
+
+                currentLivePyKey = MD5.string2MD5(api);
+                currentLiveSpider = api;
+                pyLoader.getSpider(currentLivePyKey,api,ext);
+            } else if (api.contains(".js")) {
+                LOG.i("echo-jsLoader.getSpider");
+                String ext="";
+                if(livesOBJ.has("ext") && (livesOBJ.get("ext").isJsonObject() || livesOBJ.get("ext").isJsonArray())){
+                    ext=livesOBJ.get("ext").toString();
+                }else {
+                    ext=DefaultConfig.safeJsonString(livesOBJ, "ext", "");
+                }
+                currentLiveSpider = api;
+                jsLoader.getSpider(MD5.string2MD5(api), api, ext, jarUrl);
+            }
+            if(!jarUrl.isEmpty() && !isLiveSpiderApi(api)){
+                jarLoader.loadLiveJar(jarUrl);
+                if (TextUtils.isEmpty(currentLiveSpider)) {
+                    currentLiveSpider = jarUrl;
+                }
+            }else if(!liveSpider.isEmpty() && !isLiveSpiderApi(api)){
+                jarLoader.loadLiveJar(liveSpider);
+                if (TextUtils.isEmpty(currentLiveSpider)) {
+                    currentLiveSpider = liveSpider;
+                }
+            }
+        }
+    }
+
+    public JsonObject getLiveSourceForFavorites() {
+        JsonArray groups = Hawk.get(HawkConfig.LIVE_GROUP_LIST, new JsonArray());
+        int index = getLiveGroupIndex();
+        JsonObject source = groups != null && index >= 0 && index < groups.size()
+                && groups.get(index).isJsonObject()
+                ? groups.get(index).getAsJsonObject().deepCopy() : new JsonObject();
+        if (!source.has("jar") && !liveSpider.isEmpty()) source.addProperty("jar", liveSpider);
+        return source;
+    }
+
     public void loadLiveApi(JsonObject livesOBJ) {
         try {
             LOG.i("echo-loadLiveApi");
@@ -1420,44 +1510,7 @@ public class ApiConfig {
                         }
                         url ="http://127.0.0.1:9978/proxy?do=live&type=txt&ext="+url;
                     }
-                    if(type.equals("3")){
-                        String jarUrl = livesOBJ.has("jar")?livesOBJ.get("jar").getAsString().trim():"";
-                        LOG.i("echo-liveApi1"+api);
-                        if(api.contains(".py")){
-                            LOG.i("echo-pyLoader.getSpider");
-                            String ext="";
-                            if(livesOBJ.has("ext") && (livesOBJ.get("ext").isJsonObject() || livesOBJ.get("ext").isJsonArray())){
-                                ext=livesOBJ.get("ext").toString();
-                            }else {
-                                ext=DefaultConfig.safeJsonString(livesOBJ, "ext", "");
-                            }
-
-                            currentLivePyKey = MD5.string2MD5(api);
-                            currentLiveSpider = api;
-                            pyLoader.getSpider(currentLivePyKey,api,ext);
-                        } else if (api.contains(".js")) {
-                            LOG.i("echo-jsLoader.getSpider");
-                            String ext="";
-                            if(livesOBJ.has("ext") && (livesOBJ.get("ext").isJsonObject() || livesOBJ.get("ext").isJsonArray())){
-                                ext=livesOBJ.get("ext").toString();
-                            }else {
-                                ext=DefaultConfig.safeJsonString(livesOBJ, "ext", "");
-                            }
-                            currentLiveSpider = api;
-                            jsLoader.getSpider(MD5.string2MD5(api), api, ext, jarUrl);
-                        }
-                        if(!jarUrl.isEmpty() && !isLiveSpiderApi(api)){
-                            jarLoader.loadLiveJar(jarUrl);
-                            if (TextUtils.isEmpty(currentLiveSpider)) {
-                                currentLiveSpider = jarUrl;
-                            }
-                        }else if(!liveSpider.isEmpty() && !isLiveSpiderApi(api)){
-                            jarLoader.loadLiveJar(liveSpider);
-                            if (TextUtils.isEmpty(currentLiveSpider)) {
-                                currentLiveSpider = liveSpider;
-                            }
-                        }
-                    }
+                    prepareFavoriteSource(livesOBJ);
                 }else {
                     liveChannelGroupList.clear();
                     return;

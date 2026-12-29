@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.util;
 
 import com.orhanobut.hawk.Hawk;
+import com.github.tvbox.osc.finder.LiveFavoriteStore;
 import java.util.ArrayList;
 
 public class HistoryHelper {
@@ -47,6 +48,15 @@ public class HistoryHelper {
             history.remove(30);
         }
         Hawk.put(HawkConfig.LIVE_API_HISTORY, history);
+    }
+
+    /** 收藏源始终位于直播内配置切换列表首项，不受最近使用顺序影响。 */
+    public static ArrayList<String> getLiveApiHistory() {
+        ArrayList<String> history = new ArrayList<>(Hawk.get(
+                HawkConfig.LIVE_API_HISTORY, new ArrayList<String>()));
+        history.remove(LiveFavoriteStore.URL);
+        history.add(0, LiveFavoriteStore.URL);
+        return history;
     }
 
     public static void setApiHistory(String value){

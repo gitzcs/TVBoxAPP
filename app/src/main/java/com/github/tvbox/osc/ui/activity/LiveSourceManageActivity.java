@@ -12,6 +12,7 @@ import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.finder.AutoSourceManager;
 import com.github.tvbox.osc.finder.LiveSourceFinder;
 import com.github.tvbox.osc.finder.LiveSourceStore;
+import com.github.tvbox.osc.finder.LiveFavoriteStore;
 import com.github.tvbox.osc.ui.dialog.LiveSourceUrlDialog;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.owen.tvrecyclerview.widget.TvRecyclerView;
@@ -124,11 +125,11 @@ public class LiveSourceManageActivity extends BaseActivity {
     private void showSavedSources() {
         List<LiveSourceFinder.Candidate> items = savedCandidates();
         showSources(items, selectedSourceUrl());
-        if (items.isEmpty()) {
-            tvInfo.setText("暂无本地保存的直播源，可点击“查找可用源”或“手动添加”");
+        if (items.size() == 1) {
+            tvInfo.setText("直播收藏固定置顶；可查找或添加直播源，在频道列表中长按确定键收藏");
         } else {
-            tvInfo.setText("已加载 " + items.size()
-                    + " 个本地保存的直播源，点击一项即可切换");
+            tvInfo.setText("已加载 " + (items.size() - 1)
+                    + " 个本地保存的直播源，直播收藏固定置顶，点击一项即可切换");
         }
     }
 
@@ -158,7 +159,7 @@ public class LiveSourceManageActivity extends BaseActivity {
                 return Long.compare(b.getSavedAt(), a.getSavedAt());
             }
         });
-        return result;
+        return LiveFavoriteStore.withFavoriteFirst(this, result);
     }
 
     private void discover() {
@@ -188,11 +189,11 @@ public class LiveSourceManageActivity extends BaseActivity {
                         showSources(merged, selectedSourceUrl());
                         int saved = 0;
                         for (LiveSourceFinder.Candidate item : merged) {
-                            if (item.isSaved()) saved++;
+                            if (item.isSaved() && !LiveFavoriteStore.isFavoriteSource(item.getVisitUrl())) saved++;
                         }
                         tvInfo.setText("查找完成，本地已保存 " + saved + " 个源"
-                                + (saved < merged.size() ? "，另有 "
-                                + (merged.size() - saved) + " 个未保存，可点击重试"
+                                + (saved < merged.size() - 1 ? "，另有 "
+                                + (merged.size() - 1 - saved) + " 个未保存，可点击重试"
                                 : "，点击即可切换"));
                     }
                 });
@@ -214,6 +215,7 @@ public class LiveSourceManageActivity extends BaseActivity {
         Map<String, Boolean> seen = new HashMap<>();
         for (LiveSourceFinder.Candidate candidate : discovered) {
             if (candidate == null) continue;
+            if (LiveFavoriteStore.isFavoriteSource(candidate.getVisitUrl())) continue;
             String remoteUrl = candidate.getUrl() == null
                     ? "" : candidate.getUrl().trim();
             if (seen.containsKey(candidate.getVisitUrl())
@@ -253,7 +255,7 @@ public class LiveSourceManageActivity extends BaseActivity {
                 return 0;
             }
         });
-        return result;
+        return LiveFavoriteStore.withFavoriteFirst(this, result);
     }
 
     private void applyCandidate(final LiveSourceFinder.Candidate item) {
@@ -341,9 +343,13 @@ public class LiveSourceManageActivity extends BaseActivity {
             helper.setText(R.id.tvLiveSourceName,
                     current ? "★ " + item.getName() + "（正在使用）" : item.getName());
             helper.setText(R.id.tvLiveSourceUrl,
-                    item.getUrl().isEmpty() ? item.getLocalUrl() : item.getUrl());
+                    LiveFavoriteStore.isFavoriteSource(item.getVisitUrl())
+                            ? "跨源收藏 · 本地自动保存"
+                            : (item.getUrl().isEmpty() ? item.getLocalUrl() : item.getUrl()));
             helper.setText(R.id.tvLiveSourceStatus,
-                    item.isSaved()
+                    LiveFavoriteStore.isFavoriteSource(item.getVisitUrl())
+                            ? "已收藏 " + item.getChannels() + " 个频道 · 在频道列表中长按确定键收藏或取消"
+                            : item.isSaved()
                             ? "本地已保存 " + item.getVerifiedStreams()
                             + " 个可播频道 · 央视/卫视 "
                             + item.getPreferredChannels() + " 个"

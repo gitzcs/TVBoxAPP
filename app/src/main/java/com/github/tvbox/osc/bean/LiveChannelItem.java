@@ -36,6 +36,10 @@ public class LiveChannelItem {
     private JsonObject channelCatchup;
     private Map<String, String> channelHeader;
     private Integer channelParse;
+    private String favoriteId = "";
+    private String favoriteSource = "";
+    private JsonObject favoriteConfig;
+    private boolean favorite;
     private ArrayList<String> channelSourceNames;
     private ArrayList<String> channelUrls;
     public int sourceIndex = 0;
@@ -49,6 +53,15 @@ public class LiveChannelItem {
     public boolean getinclude_back() {
         return include_back;
     }
+
+    public String getFavoriteId() { return favoriteId; }
+    public void setFavoriteId(String id) { favoriteId = id == null ? "" : id; }
+    public String getFavoriteSource() { return favoriteSource; }
+    public void setFavoriteSource(String source) { favoriteSource = source == null ? "" : source; }
+    public JsonObject getFavoriteConfig() { return favoriteConfig; }
+    public void setFavoriteConfig(JsonObject config) { favoriteConfig = config; }
+    public boolean isFavorite() { return favorite; }
+    public void setFavorite(boolean value) { favorite = value; }
 
     public void setChannelIndex(int channelIndex) {
         this.channelIndex = channelIndex;
