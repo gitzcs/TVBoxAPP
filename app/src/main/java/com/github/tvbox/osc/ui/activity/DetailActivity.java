@@ -930,6 +930,7 @@ public class DetailActivity extends BaseActivity {
         return text.replaceAll("\\s", "");
     }
 
+    @android.annotation.TargetApi(Build.VERSION_CODES.LOLLIPOP)
     private void applyPreviewRoundCorners() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
             return;

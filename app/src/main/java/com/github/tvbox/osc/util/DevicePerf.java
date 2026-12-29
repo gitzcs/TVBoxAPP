@@ -43,9 +43,12 @@ public final class DevicePerf {
         }
         long maxHeap = Runtime.getRuntime().maxMemory();
         int cores = Runtime.getRuntime().availableProcessors();
-        boolean result = isLowEnd(lowRam, maxHeap, Build.VERSION.SDK_INT, cores,
-                Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0
-                        ? Build.SUPPORTED_ABIS[0] : Build.CPU_ABI);
+        String primaryAbi = Build.CPU_ABI;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                && Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0) {
+            primaryAbi = Build.SUPPORTED_ABIS[0];
+        }
+        boolean result = isLowEnd(lowRam, maxHeap, Build.VERSION.SDK_INT, cores, primaryAbi);
         sLowEndCached = result;
         return result;
     }

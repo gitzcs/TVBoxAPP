@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -543,7 +544,7 @@ public class DownloadManager {
                 lastInf = null;
             }
             // 排序: 无BANDWIDTH排最后, 其余按码率升序(最小码率优先, 省空间)
-            children.sort((a, b) -> {
+            Collections.sort(children, (a, b) -> {
                 long ba = Long.parseLong(a[0]), bb = Long.parseLong(b[0]);
                 if (ba < 0 && bb < 0) return 0;
                 if (ba < 0) return 1;
